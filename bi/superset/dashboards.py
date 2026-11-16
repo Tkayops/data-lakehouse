@@ -1,7 +1,11 @@
-"""Creates the "Health Overview" dashboard from the de-identified mart views. Idempotent; runs after bootstrap.py.
+"""Creates the Superset dashboards from the de-identified mart views. Idempotent; runs after bootstrap.py.
+
+Five dashboards: Health Overview (the original six views) and one per area of the planning whiteboard:
+Costs and Insurance, Clinical Services, Pharmacy, and Operations.
 
 Dataset access per Superset role mirrors the policy layer's aggregate rules (policy/hdw/data.json):
-a role sees a mart view only if its Keycloak role has some access to that view's source domain.
+a role sees a mart view only if its Keycloak role has some access to every domain the view is built from.
+A dashboard is listed for the roles that can read all of its views.
 """
 from __future__ import annotations
 
@@ -11,38 +15,92 @@ from superset.app import create_app
 
 app = create_app()
 
-VIEWS = ["inpatient_monthly", "outpatient_monthly", "claims_monthly", "finance_monthly", "sales_monthly", "procurement_monthly"]
-ACCESS = {
-    "hdw_executive": VIEWS,
-    "hdw_finance": VIEWS,
-    "hdw_sales": ["outpatient_monthly", "finance_monthly", "sales_monthly"],
-    "hdw_procurement": ["inpatient_monthly", "outpatient_monthly", "finance_monthly", "procurement_monthly"],
+# Each mart view, the column that holds its date (None when it has none) and the domains it is built from.
+VIEWS = {
+    "inpatient_monthly": ("month", ["clinical_inpatient"]),
+    "outpatient_monthly": ("month", ["clinical_outpatient"]),
+    "claims_monthly": ("month", ["claims"]),
+    "finance_monthly": ("month", ["finance"]),
+    "sales_monthly": ("month", ["sales"]),
+    "procurement_monthly": ("month", ["procurement"]),
+    "cost_by_category_monthly": ("month", ["finance"]),
+    "insurance_benefits_yearly": (None, ["claims"]),
+    "preauthorization_quarterly": ("quarter", ["claims"]),
+    "investigations_monthly": ("month", ["diagnostics"]),
+    "theatre_monthly": ("month", ["clinical_inpatient"]),
+    "inpatient_bed_occupancy_monthly": ("month", ["clinical_inpatient", "operations"]),
+    "pharmacy_dispensing_monthly": ("month", ["pharmacy"]),
+    "pharmacy_availability_monthly": ("month", ["pharmacy"]),
+    "operations_assets": (None, ["operations"]),
+    "operations_staffing_monthly": ("month", ["operations"]),
+    "operations_utilities_monthly": ("month", ["operations"]),
 }
-LAST_12 = {"expressionType": "SQL", "clause": "WHERE", "sqlExpression": "month >= date_trunc('month', now()) - interval '12 months'"}
-LAST_24 = {"expressionType": "SQL", "clause": "WHERE", "sqlExpression": "month >= date_trunc('month', now()) - interval '24 months'"}
+# Domains each Superset role's Keycloak role can read at some level (policy/hdw/data.json).
+ROLE_DOMAINS = {
+    "hdw_executive": {"core", "clinical_inpatient", "clinical_outpatient", "claims", "finance", "sales", "procurement",
+                      "diagnostics", "pharmacy", "operations"},
+    "hdw_finance": {"core", "clinical_inpatient", "clinical_outpatient", "claims", "finance", "sales", "procurement",
+                    "diagnostics", "pharmacy", "operations"},
+    "hdw_sales": {"clinical_outpatient", "finance", "sales"},
+    "hdw_procurement": {"clinical_inpatient", "clinical_outpatient", "finance", "procurement", "diagnostics", "pharmacy",
+                        "operations"},
+}
+
+
+def readable(role: str) -> set[str]:
+    return {v for v, (_, domains) in VIEWS.items() if set(domains) <= ROLE_DOMAINS[role]}
+
+
+def since(col: str, months: int) -> dict:
+    return {"expressionType": "SQL", "clause": "WHERE",
+            "sqlExpression": f"{col} >= date_trunc('month', now()) - interval '{months} months'"}
+
+
+def where(sql: str) -> dict:
+    return {"expressionType": "SQL", "clause": "WHERE", "sqlExpression": sql}
+
+
+LAST_12 = since("month", 12)
+LAST_24 = since("month", 24)
+LATEST_YEAR = where("benefit_year = EXTRACT(YEAR FROM now())")  # Superset refuses sub-queries in custom SQL
 
 
 def metric(sql: str, label: str) -> dict:
     return {"expressionType": "SQL", "sqlExpression": sql, "label": label, "optionName": "m_" + label.lower().replace(" ", "_")}
 
 
-def big_number(label, sql, sub, fmt="SMART_NUMBER"):
+def rate(part: str, whole: str) -> str:
+    return f"ROUND(100.0 * SUM({part}) / NULLIF(SUM({whole}), 0), 1)"
+
+
+def big_number(label, sql, sub, fmt="SMART_NUMBER", filters=(LAST_12,)):
     return {"viz_type": "big_number_total", "metric": metric(sql, label), "subheader": sub, "y_axis_format": fmt,
-            "adhoc_filters": [LAST_12], "time_range": "No filter"}
+            "adhoc_filters": list(filters), "time_range": "No filter"}
 
 
-def series(viz, metrics, groupby=None, fmt="SMART_NUMBER", x="month", stack=False):
-    p = {"viz_type": viz, "x_axis": x, "metrics": metrics, "groupby": groupby or [], "adhoc_filters": [LAST_24],
+def series(viz, metrics, groupby=None, fmt="SMART_NUMBER", x="month", stack=False, filters=None, grain="P1M"):
+    p = {"viz_type": viz, "x_axis": x, "metrics": metrics, "groupby": groupby or [],
+         "adhoc_filters": list(filters if filters is not None else [LAST_24]),
          "time_range": "No filter", "row_limit": 10000, "show_legend": True, "rich_tooltip": True, "y_axis_format": fmt,
          "truncate_metric": True}
-    if x == "month":
-        p["time_grain_sqla"] = "P1M"
+    if x in ("month", "quarter"):
+        p["time_grain_sqla"] = grain
     if stack:
         p["stack"] = "Stack"
     return p
 
 
-CHARTS = [  # (key, view, title, params, width)
+def table(groupby, metrics, order, filters=(LAST_12,), limit=10):
+    return {"viz_type": "table", "query_mode": "aggregate", "groupby": groupby, "metrics": metrics,
+            "timeseries_limit_metric": order, "order_desc": True, "row_limit": limit,
+            "adhoc_filters": list(filters), "time_range": "No filter"}
+
+
+DENIAL = "ROUND(SUM(denial_rate_pct * claims) / NULLIF(SUM(CASE WHEN denial_rate_pct IS NOT NULL THEN claims END), 0), 1)"
+# Weighted from the view's own rate: small decision counts are suppressed, so adding them up would blank the total.
+APPROVAL = "ROUND(SUM(approval_rate_pct * requests) / NULLIF(SUM(CASE WHEN approval_rate_pct IS NOT NULL THEN requests END), 0), 1)"
+
+OVERVIEW = [  # (key, view, title, params, width)
     ("adm", "inpatient_monthly", "Admissions", big_number("Admissions", "SUM(admissions)", "last 12 months"), 3),
     ("deny", "claims_monthly", "Claim denial rate", big_number("Denial rate", "SUM(denial_rate_pct * claims) / NULLIF(SUM(CASE WHEN denial_rate_pct IS NOT NULL THEN claims END), 0)", "% of claims, last 12 months", ",.1f"), 3),
     ("net", "finance_monthly", "Net income", big_number("Net income", "SUM(net)", "revenue minus expenses, last 12 months"), 3),
@@ -54,7 +112,7 @@ CHARTS = [  # (key, view, title, params, width)
     ("noshow", "outpatient_monthly", "Outpatient no-show rate",
      series("echarts_timeseries_line", [metric("ROUND(SUM(no_show_rate_pct * visits_due) / NULLIF(SUM(CASE WHEN no_show_rate_pct IS NOT NULL THEN visits_due END), 0), 1)", "No-show rate %")], fmt=",.1f"), 6),
     ("payer", "claims_monthly", "Denial rate by payer",
-     series("echarts_timeseries_bar", [metric("ROUND(SUM(denial_rate_pct * claims) / NULLIF(SUM(CASE WHEN denial_rate_pct IS NOT NULL THEN claims END), 0), 1)", "Denial rate %")], x="payer_name", fmt=",.1f"), 6),
+     series("echarts_timeseries_bar", [metric(DENIAL, "Denial rate %")], x="payer_name", fmt=",.1f"), 6),
     ("pnl", "finance_monthly", "Revenue, expenses and collections",
      series("echarts_timeseries_line", [metric("SUM(revenue)", "Revenue"), metric("SUM(expenses)", "Expenses"), metric("SUM(collections)", "Cash collected")]), 6),
     ("cat", "sales_monthly", "Sales revenue by product category",
@@ -62,13 +120,112 @@ CHARTS = [  # (key, view, title, params, width)
     ("spend", "procurement_monthly", "Procurement spend by facility",
      series("echarts_timeseries_bar", [metric("SUM(spend)", "Spend")], ["facility_id"], stack=True), 6),
     ("vendors", "procurement_monthly", "Top vendors by spend",
-     {"viz_type": "table", "query_mode": "aggregate", "groupby": ["vendor_name"],
-      "metrics": [metric("SUM(spend)", "Spend"), metric("ROUND(AVG(avg_lead_time_days), 1)", "Avg lead time (days)")],
-      "timeseries_limit_metric": metric("SUM(spend)", "Spend"), "order_desc": True, "row_limit": 10,
-      "adhoc_filters": [LAST_12], "time_range": "No filter"}, 6),
+     table(["vendor_name"], [metric("SUM(spend)", "Spend"), metric("ROUND(AVG(avg_lead_time_days), 1)", "Avg lead time (days)")],
+           metric("SUM(spend)", "Spend")), 6),
 ]
+
+LAST_4Q = since("quarter", 12)
+COSTS = [
+    ("charges", "cost_by_category_monthly", "Patient charges", big_number("Charges", "SUM(total_amount)", "all care settings, last 12 months"), 4),
+    ("preauth_rate", "preauthorization_quarterly", "Pre-authorisations approved",
+     big_number("Approved", APPROVAL, "% approved in full or in part, last 4 quarters", ",.1f", [LAST_4Q]), 4),
+    ("limit_used", "insurance_benefits_yearly", "Benefit limits used",
+     big_number("Limit used", rate("benefits_used", "benefits_used + benefits_remaining"), "% of annual limits used, this year", ",.1f", [LATEST_YEAR]), 4),
+    ("by_cat", "cost_by_category_monthly", "Charges per month by cost category",
+     series("echarts_timeseries_bar", [metric("SUM(total_amount)", "Charges")], ["category"], stack=True), 6),
+    ("per_stay", "cost_by_category_monthly", "Average inpatient charge per stay, by category",
+     series("echarts_timeseries_bar", [metric("ROUND(SUM(total_amount) / NULLIF(SUM(encounters), 0), 2)", "Average per stay")],
+            x="category", filters=[LAST_12, where("care_setting = 'inpatient'")]), 6),
+    ("decisions", "preauthorization_quarterly", "Pre-authorisation decisions per quarter",
+     series("echarts_timeseries_bar", [metric("SUM(approved)", "Approved"), metric("SUM(partially_approved)", "Partly approved"),
+                                       metric("SUM(denied)", "Denied"), metric("SUM(pending)", "Pending")],
+            x="quarter", stack=True, filters=[since("quarter", 24)], grain="P3M"), 6),
+    ("insurer_rate", "preauthorization_quarterly", "Pre-authorisation approval rate by insurer",
+     series("echarts_timeseries_bar", [metric(APPROVAL, "Approved %")],
+            x="payer_name", fmt=",.1f", filters=[LAST_4Q]), 6),
+    ("benefits", "insurance_benefits_yearly", "Premiums and benefits by insurer and cover, this year",
+     table(["payer_name", "coverage_type"],
+           [metric("SUM(members)", "Members"), metric("SUM(premiums_due)", "Premiums due"), metric("SUM(premiums_paid)", "Premiums paid"),
+            metric("SUM(benefits_used)", "Benefits used"), metric(rate("benefits_used", "benefits_used + benefits_remaining"), "Limit used %")],
+           metric("SUM(benefits_used)", "Benefits used"), [LATEST_YEAR], 20), 12),
+]
+
+CLINICAL = [
+    ("tests", "investigations_monthly", "Tests and scans ordered", big_number("Orders", "SUM(orders)", "last 12 months"), 4),
+    ("theatre_cancel", "theatre_monthly", "Theatre cancellations",
+     big_number("Cancelled", "SUM(cancellation_rate_pct * bookings) / NULLIF(SUM(CASE WHEN cancellation_rate_pct IS NOT NULL THEN bookings END), 0)", "% of bookings cancelled or postponed, last 12 months", ",.1f"), 4),
+    ("occupancy", "inpatient_bed_occupancy_monthly", "Bed occupancy",
+     big_number("Occupancy", "SUM(occupancy_pct * beds) / NULLIF(SUM(beds), 0)", "% of beds, average over the last 12 months", ",.1f"), 4),
+    ("orders", "investigations_monthly", "Orders per month: lab and imaging",
+     series("echarts_timeseries_bar", [metric("SUM(orders)", "Orders")], ["category"], stack=True), 6),
+    ("turnaround", "investigations_monthly", "Turnaround time (order-weighted median hours)",
+     series("echarts_timeseries_line", [metric("ROUND(SUM(median_turnaround_hours * orders) / NULLIF(SUM(CASE WHEN median_turnaround_hours IS NOT NULL THEN orders END), 0), 1)", "Hours")],
+            ["category"], fmt=",.1f"), 6),
+    ("bookings", "theatre_monthly", "Theatre bookings: completed and cancelled",
+     series("echarts_timeseries_bar", [metric("SUM(completed)", "Completed"), metric("SUM(cancelled_or_postponed)", "Cancelled or postponed")], stack=True), 6),
+    ("beds", "inpatient_bed_occupancy_monthly", "Bed occupancy by facility",
+     series("echarts_timeseries_line", [metric("ROUND(SUM(occupancy_pct * beds) / NULLIF(SUM(beds), 0), 1)", "Occupancy %")], ["facility_id"], fmt=",.1f"), 6),
+    ("top_tests", "investigations_monthly", "Most-ordered tests, last 12 months",
+     table(["test_name", "category"], [metric("SUM(orders)", "Orders"), metric("SUM(cancelled)", "Cancelled"),
+                                       metric("ROUND(SUM(abnormal_pct * orders) / NULLIF(SUM(CASE WHEN abnormal_pct IS NOT NULL THEN orders END), 0), 1)", "Abnormal %")],
+           metric("SUM(orders)", "Orders"), limit=15), 12),
+]
+
+PHARMACY = [
+    ("fill", "pharmacy_dispensing_monthly", "Prescriptions dispensed in full",
+     big_number("Filled", rate("dispensed", "prescriptions"), "% of prescriptions, last 12 months", ",.1f"), 4),
+    ("value", "pharmacy_dispensing_monthly", "Value dispensed", big_number("Value", "SUM(dispensed_value)", "last 12 months"), 4),
+    ("stockouts", "pharmacy_availability_monthly", "Stock-outs",
+     big_number("Stock-outs", "SUM(CASE WHEN out_of_stock THEN 1 ELSE 0 END)", "medicine-months out of stock, last 12 months"), 4),
+    ("fill_line", "pharmacy_dispensing_monthly", "Fill rate per month",
+     series("echarts_timeseries_line", [metric(rate("dispensed", "prescriptions"), "Dispensed in full %")], fmt=",.1f"), 6),
+    ("outcome", "pharmacy_dispensing_monthly", "Prescriptions per month by outcome",
+     series("echarts_timeseries_bar", [metric("SUM(dispensed)", "Dispensed in full"), metric("SUM(part_dispensed)", "Part-filled"),
+                                       metric("SUM(not_dispensed)", "Not filled")], stack=True), 6),
+    ("short", "pharmacy_availability_monthly", "Medicines most often out of stock, last 12 months",
+     table(["medicine", "atc_code"], [metric("SUM(CASE WHEN out_of_stock THEN 1 ELSE 0 END)", "Months out of stock"),
+                                      metric("SUM(CASE WHEN at_or_below_reorder_point THEN 1 ELSE 0 END)", "Months at or below reorder point")],
+           metric("SUM(CASE WHEN out_of_stock THEN 1 ELSE 0 END)", "Months out of stock"), limit=15), 6),
+    ("top_value", "pharmacy_dispensing_monthly", "Medicines by value dispensed, last 12 months",
+     table(["medicine"], [metric("SUM(dispensed_value)", "Value"), metric("SUM(prescriptions)", "Prescriptions"),
+                          metric(rate("dispensed", "prescriptions"), "Filled %")],
+           metric("SUM(dispensed_value)", "Value"), limit=15), 6),
+]
+
+OPERATIONS = [
+    ("util_cost", "operations_utilities_monthly", "Utility costs", big_number("Utilities", "SUM(cost)", "all facilities, last 12 months"), 4),
+    ("shift_fill", "operations_staffing_monthly", "Shifts worked as planned",
+     big_number("Shifts filled", rate("worked_shifts", "planned_shifts"), "% of planned shifts worked, last 12 months", ",.1f"), 4),
+    ("overdue", "operations_assets", "Assets overdue for servicing", big_number("Overdue", "SUM(overdue_for_service)", "now, all facilities", filters=()), 4),
+    ("util_line", "operations_utilities_monthly", "Utility cost per month",
+     series("echarts_timeseries_bar", [metric("SUM(cost)", "Cost")], ["utility"], stack=True), 6),
+    ("staff_line", "operations_staffing_monthly", "Shift fill rate by staff role",
+     series("echarts_timeseries_line", [metric(rate("worked_shifts", "planned_shifts"), "Filled %")], ["staff_role"], fmt=",.1f"), 6),
+    ("assets", "operations_assets", "Assets and maintenance, last 12 months",
+     table(["asset_class", "device_type"],
+           [metric("SUM(assets)", "Assets"), metric("SUM(in_service)", "In service"), metric("SUM(under_repair)", "Under repair"),
+            metric("SUM(overdue_for_service)", "Overdue for service"), metric("SUM(downtime_hours_last_12_months)", "Downtime hours"),
+            metric("SUM(maintenance_cost_last_12_months)", "Maintenance cost")],
+           metric("SUM(maintenance_cost_last_12_months)", "Maintenance cost"), (), 20), 12),
+]
+
 NOTE = ("**De-identified aggregates.** Figures come from the `mart` views; counts under 5 are hidden. "
         "Row-level detail is available only through the Data API, subject to policy and audit.")
+
+DASHBOARDS = [  # (slug, title, charts, rows)
+    ("hdw-overview", "Health Overview", OVERVIEW,
+     [["note"], ["adm", "deny", "net", "sales"], ["adm_line", "los"], ["noshow", "payer"], ["pnl", "cat"], ["spend", "vendors"]]),
+    ("hdw-costs-insurance", "Costs and Insurance", COSTS,
+     [["note"], ["charges", "preauth_rate", "limit_used"], ["by_cat", "per_stay"], ["decisions", "insurer_rate"], ["benefits"]]),
+    ("hdw-clinical-services", "Clinical Services", CLINICAL,
+     [["note"], ["tests", "theatre_cancel", "occupancy"], ["orders", "turnaround"], ["bookings", "beds"], ["top_tests"]]),
+    ("hdw-pharmacy", "Pharmacy", PHARMACY,
+     [["note"], ["fill", "value", "stockouts"], ["fill_line", "outcome"], ["short", "top_value"]]),
+    ("hdw-operations", "Operations", OPERATIONS,
+     [["note"], ["util_cost", "shift_fill", "overdue"], ["util_line", "staff_line"], ["assets"]]),
+]
+# Health Overview stays with the roles it always had.
+DASHBOARD_ROLES = {"hdw-overview": ["hdw_executive", "hdw_finance"]}
 
 with app.app_context():
     from superset import db, security_manager
@@ -83,66 +240,68 @@ with app.app_context():
         raise SystemExit(0)
 
     tables: dict[str, SqlaTable] = {}
-    for view in VIEWS:
+    for view, (dttm, _) in VIEWS.items():
         t = db.session.query(SqlaTable).filter_by(database_id=database.id, schema="mart", table_name=view).one_or_none()
         if t is None:
             t = SqlaTable(table_name=view, schema="mart", database=database)
             db.session.add(t)
             db.session.flush()
         t.fetch_metadata()
-        t.main_dttm_col = "month"
+        t.main_dttm_col = dttm
         tables[view] = t
     db.session.flush()
 
-    for role_name, views in ACCESS.items():
+    for role_name in ROLE_DOMAINS:
         role = security_manager.find_role(role_name) or security_manager.add_role(role_name)
-        for view in views:
+        for view in sorted(readable(role_name)):
             pv = security_manager.add_permission_view_menu("datasource_access", tables[view].get_perm())
             security_manager.add_permission_role(role, pv)
 
-    old = db.session.query(Dashboard).filter_by(slug="hdw-overview").one_or_none()
-    if old is not None:
-        for s in list(old.slices):
-            db.session.delete(s)
-        db.session.delete(old)
+    for slug, title, charts, rows in DASHBOARDS:
+        old = db.session.query(Dashboard).filter_by(slug=slug).one_or_none()
+        if old is not None:
+            for s in list(old.slices):
+                db.session.delete(s)
+            db.session.delete(old)
+            db.session.flush()
+
+        slices = {}
+        for key, view, chart_title, params, _ in charts:
+            params = {**params, "datasource": f"{tables[view].id}__table"}
+            s = Slice(slice_name=chart_title, viz_type=params["viz_type"], datasource_type="table",
+                      datasource_id=tables[view].id, params=json.dumps(params))
+            db.session.add(s)
+            slices[key] = s
         db.session.flush()
 
-    slices = {}
-    for key, view, title, params, _ in CHARTS:
-        params = {**params, "datasource": f"{tables[view].id}__table"}
-        s = Slice(slice_name=title, viz_type=params["viz_type"], datasource_type="table",
-                  datasource_id=tables[view].id, params=json.dumps(params))
-        db.session.add(s)
-        slices[key] = s
-    db.session.flush()
+        pos = {"DASHBOARD_VERSION_KEY": "v2",
+               "ROOT_ID": {"type": "ROOT", "id": "ROOT_ID", "children": ["GRID_ID"]},
+               "GRID_ID": {"type": "GRID", "id": "GRID_ID", "children": [], "parents": ["ROOT_ID"]},
+               "HEADER_ID": {"type": "HEADER", "id": "HEADER_ID", "meta": {"text": title}}}
+        widths = {k: w for k, _, _, _, w in charts}
+        for i, row in enumerate(rows, 1):
+            rid = f"ROW-{i}"
+            pos["GRID_ID"]["children"].append(rid)
+            pos[rid] = {"type": "ROW", "id": rid, "children": [], "parents": ["ROOT_ID", "GRID_ID"],
+                        "meta": {"background": "BACKGROUND_TRANSPARENT"}}
+            for key in row:
+                if key == "note":
+                    cid = "MARKDOWN-note"
+                    pos[cid] = {"type": "MARKDOWN", "id": cid, "children": [], "parents": ["ROOT_ID", "GRID_ID", rid],
+                                "meta": {"width": 12, "height": 12, "code": NOTE}}
+                else:
+                    cid = f"CHART-{key}"
+                    pos[cid] = {"type": "CHART", "id": cid, "children": [], "parents": ["ROOT_ID", "GRID_ID", rid],
+                                "meta": {"width": widths[key], "height": 22 if widths[key] <= 4 else 50,
+                                         "chartId": slices[key].id, "sliceName": slices[key].slice_name}}
+                pos[rid]["children"].append(cid)
 
-    pos = {"DASHBOARD_VERSION_KEY": "v2",
-           "ROOT_ID": {"type": "ROOT", "id": "ROOT_ID", "children": ["GRID_ID"]},
-           "GRID_ID": {"type": "GRID", "id": "GRID_ID", "children": [], "parents": ["ROOT_ID"]},
-           "HEADER_ID": {"type": "HEADER", "id": "HEADER_ID", "meta": {"text": "Health Overview"}}}
-    rows = [["note"], ["adm", "deny", "net", "sales"], ["adm_line", "los"], ["noshow", "payer"], ["pnl", "cat"], ["spend", "vendors"]]
-    widths = {k: w for k, _, _, _, w in CHARTS}
-    for i, row in enumerate(rows, 1):
-        rid = f"ROW-{i}"
-        pos["GRID_ID"]["children"].append(rid)
-        pos[rid] = {"type": "ROW", "id": rid, "children": [], "parents": ["ROOT_ID", "GRID_ID"],
-                    "meta": {"background": "BACKGROUND_TRANSPARENT"}}
-        for key in row:
-            if key == "note":
-                cid = "MARKDOWN-note"
-                pos[cid] = {"type": "MARKDOWN", "id": cid, "children": [], "parents": ["ROOT_ID", "GRID_ID", rid],
-                            "meta": {"width": 12, "height": 12, "code": NOTE}}
-            else:
-                cid = f"CHART-{key}"
-                pos[cid] = {"type": "CHART", "id": cid, "children": [], "parents": ["ROOT_ID", "GRID_ID", rid],
-                            "meta": {"width": widths[key], "height": 22 if widths[key] == 3 else 50,
-                                     "chartId": slices[key].id, "sliceName": slices[key].slice_name}}
-            pos[rid]["children"].append(cid)
-
-    dash = Dashboard(dashboard_title="Health Overview", slug="hdw-overview", published=True,
-                     position_json=json.dumps(pos), json_metadata=json.dumps({"refresh_frequency": 0, "color_scheme": "supersetColors"}))
-    dash.slices = list(slices.values())
-    dash.roles = [security_manager.find_role("hdw_executive"), security_manager.find_role("hdw_finance")]
-    db.session.add(dash)
-    db.session.commit()
-    print(f"dashboards: 'Health Overview' created with {len(slices)} charts at /superset/dashboard/hdw-overview/")
+        views = {view for _, view, _, _, _ in charts}
+        roles = DASHBOARD_ROLES.get(slug) or [r for r in ROLE_DOMAINS if views <= readable(r)]
+        dash = Dashboard(dashboard_title=title, slug=slug, published=True, position_json=json.dumps(pos),
+                         json_metadata=json.dumps({"refresh_frequency": 0, "color_scheme": "supersetColors"}))
+        dash.slices = list(slices.values())
+        dash.roles = [security_manager.find_role(r) for r in roles]
+        db.session.add(dash)
+        db.session.commit()
+        print(f"dashboards: '{title}' created with {len(slices)} charts for {', '.join(roles)} at /superset/dashboard/{slug}/")
