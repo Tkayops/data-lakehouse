@@ -79,6 +79,13 @@ curl -s -H "Authorization: Bearer $TOKEN" -H "X-Purpose-Of-Use: TREAT" \
 
 Interactive API docs are at http://localhost:8000/docs.
 
+To search clinical notes with the same token (phase 3):
+
+```bash
+curl -s -H "Authorization: Bearer $TOKEN" -H "X-Purpose-Of-Use: TREAT" \
+  "http://localhost:8000/api/v1/notes/search?q=malaria&_count=5"
+```
+
 ### 5. Keep it updating (optional)
 
 To rebuild every 15 minutes and reconcile with the source every night, start Airflow and switch the two pipelines on (they start paused):
@@ -98,8 +105,9 @@ Add profiles to the `up` command to start more. Every address binds to `localhos
 | `orchestration` | Airflow | http://localhost:8082 | `admin`, `AIRFLOW_ADMIN_PASSWORD` |
 | `monitoring` | Prometheus, Grafana, exporters | http://localhost:3000 | `admin`, `GRAFANA_ADMIN_PASSWORD` |
 | `identity` | Keycloak, APISIX gateway | http://localhost:8080 (gateway on :9080) | `admin`, `KEYCLOAK_ADMIN_PASSWORD`; test users in `identity/keycloak/dev-users.env` |
-| `bi` (needs `identity`) | Superset dashboards | http://localhost:8088 | A Keycloak test user |
+| `bi` (needs `identity`) | Superset: Health Overview, Costs and Insurance, Clinical Services, Pharmacy, Operations | http://localhost:8088 | A Keycloak test user (`dev.data_engineer` is the Superset admin) |
 | `ml` | MLflow, JupyterHub | http://localhost:5000, http://localhost:8888 | JupyterHub: `scientist`, `JUPYTERHUB_DEV_PASSWORD` |
+| `exchange` (needs `identity` for the gateway) | HAPI FHIR exchange server | http://localhost:8090 (local, no sign-in); partners: http://localhost:9080/exchange/fhir | Partners: a Keycloak token with the role `partner` |
 
 For example, everything except BI and identity:
 
@@ -147,16 +155,19 @@ Use the same profiles you started with. Every long-running service restarts by i
 | `api/` | FastAPI Data API: FHIR R4 facade (17 resource types), governed datasets and KPIs (12 areas). Unit and integration tests in `api/tests/`. |
 | `identity/`, `gateway/` | Keycloak realm (roles, SMART scopes, dev users) and APISIX gateway (standalone mode). |
 | `orchestration/` | Airflow DAGs: build every 15 minutes (then the ML zone), nightly source reconciliation. |
+| `pipeline/dbt/models/omop/` | Phase 3: the OMOP CDM 5.4 research model, de-identified. See [its README](pipeline/dbt/models/omop/README.md). |
+| `exchange/` | Phase 3: `load.py` copies what a partner may see from the Data API into the HAPI FHIR exchange server. |
 | `ml/` | Phase 2: JupyterHub, MLflow, the readmission model's training and approval scripts. See [ml/README.md](ml/README.md). |
-| `bi/superset/` | Superset config, role bootstrap, and the "Health Overview" dashboard (`dashboards.py`). |
+| `bi/superset/` | Superset config, role bootstrap, and five dashboards over the `mart` views (`dashboards.py`). |
 | `docs/` | The summary and full documentation (PDF, built by `docs/build_summary_pdf.py` and `docs/build_pdf.py`), schema map, architecture page. |
-| `compose/` | Compose fragments for identity, orchestration, BI, monitoring and ML, included by `docker-compose.yml`. |
+| `compose/` | Compose fragments for identity, orchestration, BI, monitoring, ML and exchange, included by `docker-compose.yml`. |
 
 ## Operations
 
 ```bash
 docker compose --profile core --profile tools run --rm restore-drill    # rebuild from backups and compare with live
 docker compose --profile core --profile tools run --rm fhir-validate    # FHIR R4 conformance of API output
+docker compose --profile core --profile exchange run --rm exchange-load # refresh the FHIR exchange server
 docker exec hdw-archiver-1 python verify.py                             # what the raw archive holds
 docker exec hdw-airflow-1 airflow dags trigger hdw_warehouse_build      # run the pipeline now (it also runs every 15 minutes)
 ```
@@ -196,6 +207,12 @@ Whiteboard data, built and tested 16 Nov 2026 (four stages, one commit each):
 - **Operations:** new domain `operations` (asset register with medical devices and maintenance, ward beds, staffing, utilities).
 - 52 published tables, 17 marts (dashboard views), 319 data tests, 118 policy tests, 30 API tests.
 - **API:** 11 more FHIR types (ServiceRequest, Observation for lab results and vital signs, DiagnosticReport, DocumentReference, Procedure, Medication, MedicationRequest, MedicationDispense, ChargeItem, Device, Location), Claim with `use=preauthorization`, and KPI areas costs, insurance, investigations, theatre, pharmacy and operations. HIV, mental-health and substance-use labels apply to the new tests and prescriptions as to every other record.
+
+Phase 3, built and tested 16 Nov 2026:
+- **Search over clinical notes:** `GET /api/v1/notes/search?q=...` over discharge summaries, admission and visit notes and report conclusions (PostgreSQL full-text search, ranked, with highlighted snippets). Authorised as a FHIR DocumentReference search; row-level security applies underneath, and roles whose access masks free text are refused. 4 more API tests (34 in all).
+- **OMOP research model:** 9 OMOP CDM 5.4 tables in schema `omop` (1,566 people, 5,214 visits, 12,267 measurements), built with the ML zone and read by data scientists. Same rules as the ML zone plus a keyed per-patient date shift; 3 privacy tests. Clinical codes are kept as source values until an OMOP vocabulary is loaded.
+- **FHIR exchange:** a HAPI FHIR 8.12 server (profile `exchange`) loaded by `exchange-load`, which reads the Data API as the partner: 2,632 records for the 94 patients who consented to sharing with ORG-HIE1. Records a partner may no longer see are removed on the next load. Partners read it through the gateway (Keycloak token, GET only, role `partner`).
+- **Superset:** four more dashboards (Costs and Insurance, Clinical Services, Pharmacy, Operations) over the 11 newer views; every chart's query checked.
 
 Not built in the pilot (planned after it): NiFi for sources without change-data-capture, OpenBao, OpenSearch, Kubernetes manifests and failover, Alertmanager routing, and the bulk export endpoint.
 
