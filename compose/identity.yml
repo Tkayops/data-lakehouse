@@ -11,7 +11,7 @@
 services:
   meta-db:
     image: postgres:18.6
-    profiles: [identity, orchestration, bi, ml]
+    profiles: [identity, orchestration, bi, ml, exchange]
     restart: unless-stopped
     environment:
       POSTGRES_USER: hdw_meta
@@ -22,6 +22,7 @@ services:
       AIRFLOW_DB_PASSWORD: ${AIRFLOW_DB_PASSWORD:-airflow-dev-only}
       SUPERSET_DB_PASSWORD: ${SUPERSET_DB_PASSWORD:-superset-dev-only}
       MLFLOW_DB_PASSWORD: ${MLFLOW_DB_PASSWORD:-mlflow-dev-only}
+      HAPI_DB_PASSWORD: ${HAPI_DB_PASSWORD:-hapi-dev-only}
     volumes:
       # PostgreSQL 18 images keep data under /var/lib/postgresql (versioned subdirectory inside).
       - meta-db-data:/var/lib/postgresql

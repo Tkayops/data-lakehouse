@@ -14,6 +14,18 @@ upstreams:
       send: 60
       read: 60
 
+  # Phase 3: the HAPI FHIR exchange server (compose/exchange.yml).
+  - id: fhir-exchange
+    type: roundrobin
+    scheme: http
+    pass_host: pass
+    nodes:
+      "fhir-exchange:8080": 1
+    timeout:
+      connect: 5
+      send: 60
+      read: 60
+
 plugin_configs:
   # Authenticated API traffic: bearer token required, verified locally against Keycloak's JWKS.
   - id: hdw-authenticated
@@ -109,4 +121,38 @@ routes:
         header_name: X-Request-Id
         include_in_response: true
         algorithm: uuid
+
+  # Phase 3: partners read the exchange server here. Keycloak token (hdw-authenticated), GET only, and the token
+  # must carry the realm role `partner`: the exchange server holds identified records, so other staff roles, who
+  # read through the Data API under their own policy, are refused. serverless-post-function runs after
+  # openid-connect has verified the token, so reading its claims here is safe.
+  - id: fhir-exchange
+    name: fhir-exchange
+    uris:
+      - /exchange/fhir
+      - /exchange/fhir/*
+    methods: [GET, HEAD]
+    upstream_id: fhir-exchange
+    plugin_config_id: hdw-authenticated
+    plugins:
+      proxy-rewrite:
+        regex_uri: ["^/exchange/fhir(.*)", "/fhir$1"]
+      serverless-post-function:
+        phase: access
+        functions:
+          - |
+            return function(conf, ctx)
+              local core = require("apisix.core")
+              local auth = core.request.header(ctx, "Authorization") or ""
+              local payload = auth:match("^Bearer%s+[^.]+%.([^.]+)%.")
+              if payload then
+                payload = payload:gsub("-", "+"):gsub("_", "/")
+                if #payload % 4 > 0 then payload = payload .. string.rep("=", 4 - #payload % 4) end
+                local claims = core.json.decode(ngx.decode_base64(payload) or "") or {}
+                for _, role in ipairs((claims.realm_access or {}).roles or {}) do
+                  if role == "partner" then return end
+                end
+              end
+              return 403, {error = "forbidden", message = "Only partner organisations may read the exchange server."}
+            end
 #END

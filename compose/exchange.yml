@@ -1,0 +1,51 @@
+# Exchange profile (phase 3): a HAPI FHIR server holding the records a partner may receive, for health information
+# exchange. Loaded by exchange-load, which reads the Data API as the partner, so only what policy, consent and
+# row-level security let that partner see is ever copied here. Partners read it through APISIX at
+# /exchange/fhir (Keycloak token, GET only). Data in its own database on meta-db.
+#
+#   docker compose --profile core --profile identity --profile exchange up -d
+#   docker compose --profile core --profile exchange run --rm exchange-load
+
+services:
+  fhir-exchange:
+    image: hapiproject/hapi:v8.12.0-2
+    profiles: [exchange]
+    restart: unless-stopped
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xmx640m -XX:+UseSerialGC -XX:TieredStopAtLevel=1"
+      SPRING_APPLICATION_JSON: >-
+        {"spring": {"datasource": {"url": "jdbc:postgresql://meta-db:5432/hapi", "username": "hapi",
+                                   "password": "${HAPI_DB_PASSWORD:-hapi-dev-only}", "driverClassName": "org.postgresql.Driver"},
+                    "jpa": {"properties": {"hibernate.dialect": "ca.uhn.fhir.jpa.model.dialect.HapiFhirPostgresDialect",
+                                           "hibernate.search.enabled": false}}},
+         "hapi": {"fhir": {"fhir_version": "R4", "server_address": "http://localhost:9080/exchange/fhir/",
+                           "enforce_referential_integrity_on_write": false,
+                           "enforce_referential_integrity_on_delete": false,
+                           "allow_external_references": true, "cr_enabled": false, "mdm_enabled": false,
+                           "default_page_size": 50, "max_page_size": 200}}}
+    ports:
+      # Local only, for loading and the web tester. Partners come through the gateway.
+      - "${HDW_BIND_ADDR:-127.0.0.1}:8090:8080"
+    depends_on:
+      meta-db: { condition: service_healthy }
+    mem_limit: 1200m
+    networks: [hdw]
+
+  exchange-load:
+    # On demand: copies what the partner may see from the Data API into the exchange server, and removes what
+    # they may no longer see (for example after a consent is withdrawn).
+    build: ../api
+    profiles: [exchange]
+    command: ["python", "/exchange/load.py"]
+    environment:
+      API_URL: http://api:8000
+      EXCHANGE_URL: http://fhir-exchange:8080/fhir
+      EXCHANGE_PARTNER_ORG: ${HDW_EXCHANGE_PARTNER_ORG:-ORG-HIE1}
+      DEV_JWT_SECRET: ${DEV_JWT_SECRET:?}
+    volumes: ["../exchange:/exchange:ro"]
+    restart: "no"
+    networks: [hdw]
+
+networks:
+  hdw:
+    name: hdw

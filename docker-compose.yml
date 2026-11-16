@@ -2,7 +2,7 @@
 #   scripts/init-env.sh                                   # once: generates .env with random secrets
 #   docker compose --profile core --profile pipeline up -d
 # Profiles: core (warehouse, API, policy, cache, Kafka), pipeline (demo source, Debezium, raw archive),
-# identity (Keycloak, APISIX), orchestration (Airflow), bi (Superset), ml (MLflow, JupyterHub). See docs/CONTRACT.md.
+# identity (Keycloak, APISIX), orchestration (Airflow), bi (Superset), ml (MLflow, JupyterHub), exchange (HAPI FHIR). See docs/CONTRACT.md.
 name: hdw
 
 include:
@@ -11,6 +11,7 @@ include:
   - compose/bi.yml             # Superset
   - compose/monitoring.yml     # Prometheus, Grafana, exporters
   - compose/ml.yml             # MLflow, JupyterHub, training job (phase 2)
+  - compose/exchange.yml       # HAPI FHIR exchange server and its loader (phase 3)
 
 x-pg-health: &pg-health
   interval: 5s
