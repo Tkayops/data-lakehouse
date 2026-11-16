@@ -39,3 +39,15 @@ models:
   - name: pharmacy_availability_monthly
     description: Medicine stock on hand, stock-outs and reorder alerts per facility and month.
     data_tests: [{unique_combination: {columns: [month, facility_id, product_id]}}]
+  - name: inpatient_bed_occupancy_monthly
+    description: Patients, patient-days and occupancy per ward and month.
+    data_tests: [{unique_combination: {columns: [month, facility_id, ward]}}]
+  - name: operations_assets
+    description: Assets by facility and type with status, overdue servicing, and 12 months of maintenance.
+    data_tests: [{unique_combination: {columns: [facility_id, asset_class, device_type]}}]
+  - name: operations_staffing_monthly
+    description: Shifts planned and worked per ward, role and month.
+    data_tests: [{unique_combination: {columns: [month, facility_id, ward, staff_role]}}]
+  - name: operations_utilities_monthly
+    description: Utility consumption and cost per facility and month.
+    data_tests: [{unique_combination: {columns: [month, facility_id, utility]}}]

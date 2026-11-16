@@ -994,3 +994,23 @@ test_auditor_has_no_pharmacy if {
 	d := decide(req(auditor, "HOPERAT", dataset(["pharmacy"])))
 	denied(d)
 }
+
+# ---------------------------------------------------------------------------
+# operations domain (assets, devices, wards, staffing, utilities; no patient data)
+# ---------------------------------------------------------------------------
+
+test_finance_analyst_operations_is_full if {
+	d := decide(req(finance_analyst, "HOPERAT", dataset(["operations"])))
+	allowed(d, "full")
+	d.mask_tags == []
+}
+
+test_claims_officer_has_no_operations if {
+	d := decide(req(claims_officer, "HPAYMT", dataset(["operations"])))
+	denied(d)
+}
+
+test_partner_has_no_operations if {
+	d := decide(req(partner, "TREAT", dataset(["operations"])))
+	denied(d)
+}

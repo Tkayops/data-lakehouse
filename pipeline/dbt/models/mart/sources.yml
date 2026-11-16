@@ -11,3 +11,4 @@ sources:
   - {name: live_diagnostics, schema: diagnostics, tables: [{name: test_definition}, {name: service_request}, {name: diagnostic_report}, {name: lab_result}]}
   - {name: live_pharmacy, schema: pharmacy, tables: [{name: medication}, {name: medication_request}, {name: medication_dispense}]}
   - {name: live_procurement_stock, schema: procurement, tables: [{name: stock_level}]}
+  - {name: live_operations, schema: operations, tables: [{name: ward}, {name: asset}, {name: maintenance_work_order}, {name: ward_staffing}, {name: utility_reading}]}

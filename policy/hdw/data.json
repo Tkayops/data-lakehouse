@@ -9,6 +9,7 @@
     "procurement",
     "diagnostics",
     "pharmacy",
+    "operations",
     "audit"
   ],
   "level_rank": {
@@ -33,7 +34,8 @@
         "clinical_inpatient": "care_team",
         "clinical_outpatient": "care_team",
         "diagnostics": "care_team",
-        "pharmacy": "care_team"
+        "pharmacy": "care_team",
+        "operations": "full"
       }
     },
     "claims_officer": {
@@ -64,7 +66,8 @@
         "sales": "aggregate",
         "procurement": "aggregate",
         "diagnostics": "aggregate",
-        "pharmacy": "aggregate"
+        "pharmacy": "aggregate",
+        "operations": "full"
       }
     },
     "sales_analyst": {
@@ -87,7 +90,8 @@
         "finance": "aggregate",
         "procurement": "full",
         "diagnostics": "aggregate",
-        "pharmacy": "aggregate"
+        "pharmacy": "aggregate",
+        "operations": "full"
       }
     },
     "executive": {
@@ -103,7 +107,8 @@
         "sales": "aggregate",
         "procurement": "aggregate",
         "diagnostics": "aggregate",
-        "pharmacy": "aggregate"
+        "pharmacy": "aggregate",
+        "operations": "full"
       }
     },
     "data_scientist": {
@@ -119,7 +124,8 @@
         "sales": "full",
         "procurement": "full",
         "diagnostics": "deidentified",
-        "pharmacy": "deidentified"
+        "pharmacy": "deidentified",
+        "operations": "full"
       }
     },
     "partner": {

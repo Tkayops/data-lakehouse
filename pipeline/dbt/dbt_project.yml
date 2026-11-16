@@ -40,6 +40,11 @@ vars:
     - pharmacy.medication_ingredient
     - pharmacy.medication_request
     - pharmacy.medication_dispense
+    - operations.ward
+    - operations.asset
+    - operations.maintenance_work_order
+    - operations.ward_staffing
+    - operations.utility_reading
     - claims.coverage
     - claims.claim
     - claims.claim_line

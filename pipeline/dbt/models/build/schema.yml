@@ -1088,3 +1088,99 @@ models:
         - completed
         - partial
         - not_dispensed
+- name: operations__ward
+  data_tests:
+  - unique_combination:
+      columns:
+      - facility_id
+      - ward
+  columns:
+  - name: facility_id
+    data_tests:
+    - not_null
+    - relationships:
+        to: ref('core__facility')
+        field: facility_id
+- name: operations__asset
+  columns:
+  - name: asset_id
+    data_tests:
+    - not_null
+    - unique
+  - name: facility_id
+    data_tests:
+    - not_null
+    - relationships:
+        to: ref('core__facility')
+        field: facility_id
+  - name: asset_class
+    data_tests:
+    - accepted_values:
+        values:
+        - medical_device
+        - building_plant
+        - vehicle
+        - it
+  - name: status
+    data_tests:
+    - accepted_values:
+        values:
+        - in_service
+        - under_repair
+        - retired
+- name: operations__maintenance_work_order
+  columns:
+  - name: work_order_id
+    data_tests:
+    - not_null
+    - unique
+  - name: asset_id
+    data_tests:
+    - not_null
+    - relationships:
+        to: ref('operations__asset')
+        field: asset_id
+  - name: kind
+    data_tests:
+    - accepted_values:
+        values:
+        - preventive
+        - corrective
+- name: operations__ward_staffing
+  data_tests:
+  - unique_combination:
+      columns:
+      - facility_id
+      - ward
+      - month
+      - staff_role
+  columns:
+  - name: staff_role
+    data_tests:
+    - accepted_values:
+        values:
+        - nurse
+        - doctor
+        - support
+- name: operations__utility_reading
+  data_tests:
+  - unique_combination:
+      columns:
+      - facility_id
+      - utility
+      - month
+  columns:
+  - name: facility_id
+    data_tests:
+    - not_null
+    - relationships:
+        to: ref('core__facility')
+        field: facility_id
+  - name: utility
+    data_tests:
+    - accepted_values:
+        values:
+        - electricity
+        - water
+        - medical_oxygen
+        - diesel

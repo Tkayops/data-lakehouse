@@ -18,6 +18,7 @@ sources:
       - {name: discharge_summaries, identifier: ehr_discharge_summaries}
       - {name: visit_symptoms, identifier: ehr_visit_symptoms}
       - {name: prescriptions, identifier: ehr_prescriptions}
+      - {name: wards, identifier: ehr_wards}
   - name: billing
     schema: staging
     tables:
@@ -47,6 +48,10 @@ sources:
       - {name: budgets, identifier: erp_budgets}
       - {name: item_ingredients, identifier: erp_item_ingredients}
       - {name: dispenses, identifier: erp_dispenses}
+      - {name: assets, identifier: erp_assets}
+      - {name: work_orders, identifier: erp_work_orders}
+      - {name: ward_staffing, identifier: erp_ward_staffing}
+      - {name: utility_readings, identifier: erp_utility_readings}
   - name: lis
     schema: staging
     tables:
