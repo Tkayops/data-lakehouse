@@ -50,6 +50,11 @@ services:
       # read-only login outside dev.
       HDW_SOURCE_DSN: ${HDW_SOURCE_DSN:-postgresql://debezium:${DEBEZIUM_PASSWORD:-}@source-ehr:5432/source}
       HDW_SCHEDULE_TZ: ${HDW_SCHEDULE_TZ:-UTC}
+      # --- read by exchange/load.py (DAG hdw_exchange_refresh): the Data API, the exchange server, the partner ---
+      API_URL: http://api:8000
+      EXCHANGE_URL: http://fhir-exchange:8080/fhir
+      EXCHANGE_PARTNER_ORG: ${HDW_EXCHANGE_PARTNER_ORG:-ORG-HIE1}
+      DEV_JWT_SECRET: ${DEV_JWT_SECRET:-}
       # --- read by pipeline/dbt/profiles.yml ---
       DBT_HOST: warehouse
       DBT_PORT: "5432"
@@ -64,6 +69,7 @@ services:
     volumes:
       - ../orchestration/airflow/dags:/opt/airflow/dags:ro
       - ../pipeline/dbt:/opt/hdw/dbt:ro
+      - ../exchange:/opt/hdw/exchange:ro
       - airflow-logs:/opt/airflow/logs
     ports:
       - "${HDW_BIND_ADDR:-127.0.0.1}:8082:8080"

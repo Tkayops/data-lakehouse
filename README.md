@@ -154,7 +154,7 @@ Use the same profiles you started with. Every long-running service restarts by i
 | `policy/` | Open Policy Agent policies (Rego) and 104 tests: roles, purposes, SMART scopes, FHIR Consent, labels, masks. |
 | `api/` | FastAPI Data API: FHIR R4 facade (17 resource types), governed datasets and KPIs (12 areas). Unit and integration tests in `api/tests/`. |
 | `identity/`, `gateway/` | Keycloak realm (roles, SMART scopes, dev users) and APISIX gateway (standalone mode). |
-| `orchestration/` | Airflow DAGs: build every 15 minutes (then the ML zone), nightly source reconciliation. |
+| `orchestration/` | Airflow DAGs: build every 15 minutes (then the ML zone and OMOP), nightly source reconciliation, hourly refresh of the FHIR exchange server. |
 | `pipeline/dbt/models/omop/` | Phase 3: the OMOP CDM 5.4 research model, de-identified. See [its README](pipeline/dbt/models/omop/README.md). |
 | `exchange/` | Phase 3: `load.py` copies what a partner may see from the Data API into the HAPI FHIR exchange server. |
 | `ml/` | Phase 2: JupyterHub, MLflow, the readmission model's training and approval scripts. See [ml/README.md](ml/README.md). |
@@ -167,7 +167,7 @@ Use the same profiles you started with. Every long-running service restarts by i
 ```bash
 docker compose --profile core --profile tools run --rm restore-drill    # rebuild from backups and compare with live
 docker compose --profile core --profile tools run --rm fhir-validate    # FHIR R4 conformance of API output
-docker compose --profile core --profile exchange run --rm exchange-load # refresh the FHIR exchange server
+docker compose --profile core --profile exchange run --rm exchange-load # refresh the FHIR exchange server now (Airflow does it hourly)
 docker exec hdw-archiver-1 python verify.py                             # what the raw archive holds
 docker exec hdw-airflow-1 airflow dags trigger hdw_warehouse_build      # run the pipeline now (it also runs every 15 minutes)
 ```
@@ -211,7 +211,7 @@ Whiteboard data, built and tested 16 Nov 2026 (four stages, one commit each):
 Phase 3, built and tested 16 Nov 2026:
 - **Search over clinical notes:** `GET /api/v1/notes/search?q=...` over discharge summaries, admission and visit notes and report conclusions (PostgreSQL full-text search, ranked, with highlighted snippets). Authorised as a FHIR DocumentReference search; row-level security applies underneath, and roles whose access masks free text are refused. 4 more API tests (34 in all).
 - **OMOP research model:** 9 OMOP CDM 5.4 tables in schema `omop` (1,566 people, 5,214 visits, 12,267 measurements), built with the ML zone and read by data scientists. Same rules as the ML zone plus a keyed per-patient date shift; 3 privacy tests. Clinical codes are kept as source values until an OMOP vocabulary is loaded.
-- **FHIR exchange:** a HAPI FHIR 8.12 server (profile `exchange`) loaded by `exchange-load`, which reads the Data API as the partner: 2,632 records for the 94 patients who consented to sharing with ORG-HIE1. Records a partner may no longer see are removed on the next load. Partners read it through the gateway (Keycloak token, GET only, role `partner`).
+- **FHIR exchange:** a HAPI FHIR 8.12 server (profile `exchange`) loaded by `exchange-load`, which reads the Data API as the partner: 2,632 records for the 94 patients who consented to sharing with ORG-HIE1. Airflow refreshes it every hour (`hdw_exchange_refresh`), so records a partner may no longer see are gone within the hour. Partners read it through the gateway (Keycloak token, GET only, role `partner`).
 - **Superset:** four more dashboards (Costs and Insurance, Clinical Services, Pharmacy, Operations) over the 11 newer views; every chart's query checked.
 
 Not built in the pilot (planned after it): NiFi for sources without change-data-capture, OpenBao, OpenSearch, Kubernetes manifests and failover, Alertmanager routing, and the bulk export endpoint.
