@@ -21,7 +21,7 @@ from reportlab.platypus import (BaseDocTemplate, Frame, HRFlowable, KeepTogether
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "docs" / "Data-Lakehouse-Summary.pdf"
-VERSION, DATE = "1.3", "16 November 2026"
+VERSION, DATE = "1.4", "16 November 2026"
 
 FONTS = pathlib.Path("/usr/share/fonts/truetype/noto")
 pdfmetrics.registerFont(TTFont("Sans", str(FONTS / "NotoSans-Regular.ttf")))
@@ -152,9 +152,9 @@ def flow_drawing():
     bus = xs[3] - 9
     d.add(Line(xs[2] + widths[2], top - 68, bus, top - 68, strokeColor=MUTED, strokeWidth=0.9))
     d.add(Line(bus, top - bh / 2, bus, top - bh / 2 - 2 * (bh + bgap), strokeColor=MUTED, strokeWidth=0.9))
-    serve = [("Data API + OPA policy check", "FHIR R4, every call audited", True),
-             ("Apache Superset", "dashboards on the mart only", False),
-             ("JupyterHub + MLflow", "ml schema only, own network", False)]
+    serve = [("Data API + OPA policy check", "FHIR R4, notes search, all audited", True),
+             ("Apache Superset", "5 dashboards on the mart only", False),
+             ("JupyterHub + MLflow", "ml and omop schemas, own network", False)]
     for i, (name, note, hi) in enumerate(serve):
         y = top - bh - i * (bh + bgap)
         box(xs[3], y, widths[3], bh, fill=ACCENT_SOFT if hi else colors.white, stroke=ACCENT if hi else LINE, sw=1.4 if hi else 0.8)
@@ -205,10 +205,11 @@ story = [NextPageTemplate("later"),
          P("One governed data lakehouse for clinical care, investigations, pharmacy, finance, sales, claims and insurance, "
            "procurement and hospital operations. Raw changes are kept in Apache Iceberg on object storage; tested, curated tables "
            "are published to PostgreSQL. People reach the data only through a FHIR R4 API that checks policy on every request, "
-           "through de-identified dashboards, or through a de-identified ML zone. Everything is open source.", "lead"),
+           "through de-identified dashboards, or through de-identified ML and OMOP research zones. Partners receive consented "
+           "records through a FHIR exchange server. Everything is open source.", "lead"),
          tiles([("Phase 1: platform", "Built, tested", "Lakehouse, pipeline, policy, API, dashboards, backups, monitoring"),
-                ("Phase 2: ML", "Built, tested", "On synthetic data: training zone, notebooks, model registry, first model"),
-                ("Automated tests", "All pass", "118 policy · 335 data · 30 API · 800 FHIR resources, 0 errors"),
+                ("Phases 2 and 3", "Built, tested", "ML zone and first model; FHIR exchange, OMOP research model, notes search"),
+                ("Automated tests", "All pass", "118 policy · 371 data · 34 API · 800 FHIR resources, 0 errors"),
                 ("Server cost", "$400 per month", "One cloud server runs every service; no licence fees")]),
          *H2("How data flows"),
          flow_drawing(),
@@ -239,7 +240,7 @@ story = [NextPageTemplate("later"),
              "and matched it to live. Every service restarts by itself after a reboot.",
          ])]
 
-page2 = [*H2("Added from the planning whiteboard (new in this version)"),
+page2 = [*H2("Added from the planning whiteboard"),
          *bullets([
              "**Costs and insurance:** bills split into 11 cost categories; cover type, limits and premiums; pre-authorisations "
              "(amount, purpose, approver); benefits used and remaining each year.",
@@ -257,8 +258,9 @@ page2 = [*H2("Added from the planning whiteboard (new in this version)"),
          ]),
          *H2("What testing showed"),
          table([["Area", "Result"],
-                ["Policy and access", "118 OPA tests and 30 API tests pass: every role end to end, consent, break-glass, labels, injection, fail-closed"],
-                ["Data quality", "319 curated-layer tests and 16 ML-zone tests gate every publish; every itemised invoice adds up to its total"],
+                ["Policy and access", "118 OPA tests and 34 API tests pass: every role end to end, consent, break-glass, labels, injection, fail-closed"],
+                ["Data quality", "319 curated-layer tests gate every publish; 52 ML-zone and OMOP tests check de-identification"],
+                ["Phase 3", "Partner sees only consented records, others refused, withdrawals removed within the hour; notes search refused where text is masked"],
                 ["Standards", "800 FHIR R4 resources of 17 types validated with 0 errors; a deliberately broken resource is rejected"],
                 ["Recovery", "Restore drill matches live; raw archive matches Kafka; full recovery after a real reboot"],
                 ["ML workbench", "Example notebook runs in a live kernel; 5 identifiable schemas refused; 7 internal services unreachable"]],
@@ -279,7 +281,7 @@ page2 = [*H2("Added from the planning whiteboard (new in this version)"),
            "Enterprise, for servers, storage, network and services. Staff costs are not included.", "small"),
          *H2("Plan and next steps (3-week pilot, two streams in parallel)"),
          table([["", "Platform and data", "Machine learning"],
-                ["Done", "Every phase 1 item, tested on the laptop", "Training zone, JupyterHub, MLflow, model, model card"],
+                ["Done", "Every phase 1 item; phase 3 exchange, OMOP and notes search; 5 dashboards", "Training zone, JupyterHub, MLflow, model, model card"],
                 ["Next", "Connect one real source; security checklist", "Prediction endpoint with policy check; FHIR RiskAssessment; drift report"],
                 ["Then", "Day 15 demo and go or no-go review", "Retrain on real de-identified data; review for approval"],
                 ["After the pilot", "OCR for scanned paper; Kubernetes and failover; Apache NiFi; OpenBao", "Apache Spark, Feast, KServe; claim-denial model"]],

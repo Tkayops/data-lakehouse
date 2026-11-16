@@ -25,7 +25,7 @@ from reportlab.platypus.tableofcontents import TableOfContents
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "docs" / "Data-Lakehouse-Documentation.pdf"
-VERSION, DATE = "1.3", "16 November 2026"
+VERSION, DATE = "1.4", "16 November 2026"
 
 # Fonts and palette -------------------------------------------------------------------------------
 FONTS = pathlib.Path("/usr/share/fonts/truetype/noto")
@@ -283,7 +283,7 @@ def architecture_drawing():
     text(130, 454, "FHIR R4 and datasets, every call audited", 11)
     box(432, 412, 300, 56)
     text(446, 436, "Apache Superset", bold=True)
-    text(446, 454, "12-chart Health Overview dashboard", 11, color=MUTED)
+    text(446, 454, "5 dashboards, 41 charts", 11, color=MUTED)
     arrow(266, 468, 266, 498)
     box(116, 500, 300, 52)
     text(130, 522, "Apache APISIX gateway", bold=True)
@@ -326,8 +326,9 @@ story += [P("The data lakehouse brings the hospital's domains together in two ti
             "passes a FHIR-based policy check and is audited. Phase 1 is built and tested for the pilot, including backups "
             "with a restore drill, monitoring, a raw archive and FHIR validation. Phase 2 adds de-identified training data, a "
             "notebook workbench, a model registry and the first model. The data map from the planning whiteboard is built: itemised "
-            "costs, insurance benefits, investigations, procedures and theatre, pharmacy, and hospital operations. 118 policy "
-            "tests, 335 data tests and 30 API tests pass.", "lead")]
+            "costs, insurance benefits, investigations, procedures and theatre, pharmacy, and hospital operations. Phase 3 is "
+            "built too: a FHIR exchange server for partners, the OMOP research model and search over clinical notes. 118 policy "
+            "tests, 371 data tests and 34 API tests pass.", "lead")]
 story += bullets([
     "**What it does:** pulls data from existing systems through change-data-capture (and, planned, OCR for scanned paper), checks it, publishes it in one transaction, "
     "and serves it through a FHIR R4 API and dashboards. Access follows roles, purpose of use, patient consent and sensitivity labels.",
@@ -381,9 +382,9 @@ story += [table([["Layer", "Components", "Responsibility"],
                  ["Bus", "Apache Kafka", "Durable landing for all data and audit events; 7-day replay"],
                  ["Lakehouse", "Apache Iceberg on object storage; PostgreSQL 18, dbt", "Raw lake: every change, all history, in an open format. Curated layer: staging mirror, conformed core, five domain schemas, marts, governance, audit, history"],
                  ["Policy", "Open Policy Agent, PostgreSQL row-level security", "Decide each request; filter rows inside every query"],
-                 ["Serve", "Data API (FastAPI), Valkey cache, Apache Superset", "FHIR R4 and dataset endpoints; dashboards on marts"],
+                 ["Serve", "Data API (FastAPI), Valkey cache, Apache Superset, HAPI FHIR exchange server", "FHIR R4, dataset and notes-search endpoints; dashboards on marts; records for partners"],
                  ["Gateway", "Apache APISIX, Keycloak", "TLS, token validation, rate limits; sign-in, MFA, SMART scopes"],
-                 ["ML", "dbt ML models, JupyterHub, MLflow", "De-identified training data, notebooks, experiments, model registry and approval"],
+                 ["ML and research", "dbt ML and OMOP models, JupyterHub, MLflow", "De-identified training data and OMOP research model, notebooks, experiments, model registry and approval"],
                  ["Operate", "Apache Airflow, dbt tests, Prometheus/Grafana and OpenSearch (planned)", "Scheduling, data quality, metrics, audit search"]],
                 [0.13, 0.35, 0.52], bold_first=True)]
 
@@ -400,7 +401,10 @@ story += [table([["Layer", "Choice", "Licence", "Status"],
                  ["Cache", "Valkey 9", "BSD-3", "Built, tested"],
                  ["Identity", "Keycloak 26.8", "Apache-2.0", "Configured, tested through the gateway"],
                  ["API gateway", "Apache APISIX 3.19 (standalone)", "Apache-2.0", "Configured, tested"],
-                 ["Dashboards", "Apache Superset 6.1", "Apache-2.0", "Built; chart data verified"],
+                 ["Dashboards", "Apache Superset 6.1", "Apache-2.0", "Built; 5 dashboards, every chart's query verified"],
+                 ["FHIR exchange", "HAPI FHIR 8.12 JPA server on PostgreSQL", "Apache-2.0", "Built, tested"],
+                 ["Research model", "OMOP CDM 5.4, built by dbt", "Apache-2.0", "Built, tested; vocabulary not yet loaded"],
+                 ["Notes search", "PostgreSQL full-text search behind the Data API", "PostgreSQL", "Built, tested"],
                  ["Orchestration", "Apache Airflow 3.3", "Apache-2.0", "Built, tested"],
                  ["Ingestion without CDC", "Apache NiFi 2", "Apache-2.0", "Planned"],
                  ["Document OCR", "Apache Tika 3 with Tesseract 5", "Apache-2.0", "Planned"],
@@ -517,7 +521,7 @@ story += [P("Each source follows the same six stages. Kafka keeps everything tha
             "re-run without touching the source again.", "lead")]
 story += [table([["Stage", "What happens", "Tool"],
                  ["Capture", "Read each source database's change log; poll sources that cannot stream, with an overlap window", "Debezium; NiFi (planned)"],
-                 ["Land", "Write every change to a mirror table in `staging`; archive raw events to Iceberg (planned)", "Debezium JDBC sink"],
+                 ["Land", "Write every change to a mirror table in `staging`; archive raw events to Iceberg", "Debezium JDBC sink"],
                  ["Validate", "Keys, types, allowed values, code sets and cross-domain links are tested; failing rows block the publish", "dbt tests (207)"],
                  ["Conform", "Map source IDs to the enterprise patient index; map codes; stamp three timestamps; keep dimension history", "dbt models (29) + snapshot"],
                  ["Publish", "Upsert into the live tables and delete removed rows, in foreign-key order, in one transaction", "dbt on-run-end hook"],
@@ -601,25 +605,17 @@ story += [table([["Status", "Meaning"],
 story += H1("Dashboards")
 story += [P("Apache Superset reads only the `mart` schema, through a login that cannot see any other schema. Users sign in with Keycloak; "
             "their realm role decides which mart views they can use.", "lead")]
-story += [table([["Chart", "Source view", "Measure"],
-                 ["Admissions (12 months)", "inpatient_monthly", "Sum of admissions"],
-                 ["Claim denial rate", "claims_monthly", "Volume-weighted denial rate"],
-                 ["Net income", "finance_monthly", "Revenue minus expenses"],
-                 ["Sales revenue", "sales_monthly", "Fulfilled orders"],
-                 ["Admissions by facility", "inpatient_monthly", "Monthly line per facility"],
-                 ["Length of stay and readmissions", "inpatient_monthly", "Average stay; 30-day readmission rate"],
-                 ["Outpatient no-show rate", "outpatient_monthly", "Volume-weighted monthly rate"],
-                 ["Denial rate by payer", "claims_monthly", "Rate per payer"],
-                 ["Revenue, expenses and collections", "finance_monthly", "Monthly lines"],
-                 ["Sales revenue by product category", "sales_monthly", "Stacked monthly bars"],
-                 ["Procurement spend by facility", "procurement_monthly", "Stacked monthly bars"],
-                 ["Top vendors by spend", "procurement_monthly", "Table, top 10"]],
-                [0.4, 0.25, 0.35], bold_first=True)]
-story += [P("**New mart views from the planning whiteboard,** queryable through the API and ready for Superset charts: "
-            "`cost_by_category_monthly`, `insurance_benefits_yearly`, `preauthorization_quarterly`, `investigations_monthly`, "
-            "`theatre_monthly`, `pharmacy_dispensing_monthly`, `pharmacy_availability_monthly`, `inpatient_bed_occupancy_monthly`, "
-            "`operations_assets`, `operations_staffing_monthly` and `operations_utilities_monthly`. Views over tests and prescriptions "
-            "leave out labelled records (for example HIV viral load and antiretrovirals).")]
+story += [table([["Dashboard", "Charts", "Views", "Shown to"],
+                 ["Health Overview", "12", "inpatient, outpatient, claims, finance, sales and procurement monthly", "executive, finance"],
+                 ["Costs and Insurance", "8", "cost_by_category_monthly, preauthorization_quarterly, insurance_benefits_yearly", "executive, finance"],
+                 ["Clinical Services", "8", "investigations_monthly, theatre_monthly, inpatient_bed_occupancy_monthly", "executive, finance, procurement"],
+                 ["Pharmacy", "7", "pharmacy_dispensing_monthly, pharmacy_availability_monthly", "executive, finance, procurement"],
+                 ["Operations", "6", "operations_assets, operations_staffing_monthly, operations_utilities_monthly", "executive, finance, procurement"]],
+                [0.2, 0.08, 0.5, 0.22], bold_first=True)]
+story += [P("A role can use a mart view only if its Keycloak role can read every domain the view is built from, and a dashboard "
+            "is listed for the roles that can read all of its views. Every chart's query was run through Superset as the read-only "
+            "BI login and returns data. Views over tests and prescriptions leave out labelled records (for example HIV viral load "
+            "and antiretrovirals). Theatre charts are sparse on demo data: fewer than 5 bookings per theatre per month are hidden.")]
 story += [P("**Small-count protection:** in the mart, counts under 5 are hidden. Rates are calculated from the true counts and "
             "hidden when their group is under 5, and dashboards average them weighted by volume. This keeps rates correct: "
             "an earlier version computed rates from already-hidden counts and showed a 1.1% denial rate against a true 9.4%.")]
@@ -696,6 +692,33 @@ story += [table([["Need", "In the pilot", "After the pilot"],
 story += bullets(["**Inpatient:** 30-day readmission risk at discharge (first model, built)", "**Claims:** denial risk before submission (second model)",
                   "**Outpatient:** no-show prediction · **Finance:** cash-flow forecast · **Procurement:** stock-out prediction"])
 
+# 11b Phase 3
+story += H1("Phase 3: exchange, research model and notes search")
+story += [P("Phase 3 shares records with partner organisations, gives researchers the standard OMOP model, and lets care teams "
+            "search clinical notes. Each reuses the controls already in place: the policy engine, consent, labels, row-level "
+            "security and the audit log.", "lead")]
+story += H2("FHIR exchange server")
+story += [P("A HAPI FHIR 8.12 server holds the records a partner may receive. A loader reads the Data API as that partner with "
+            "purpose TREAT, so policy, consent, labels and row-level security decide what is copied, and every read is audited. "
+            "Airflow runs it every hour: new consents add records, and a withdrawn consent or a new label removes them within the "
+            "hour. Partners read it through APISIX at `/exchange/fhir` with a Keycloak token carrying the `partner` role; only GET "
+            "is allowed. On the demo data it holds 2,632 records for the 94 patients who consented to sharing with ORG-HIE1.")]
+story += H2("OMOP research model")
+story += [P("Nine OMOP CDM 5.4 tables in schema `omop`, built with the ML zone after every publish and read by data scientists. "
+            "On the demo data: 1,566 people, 5,214 visits, 5,486 conditions, 12,267 measurements, 4,827 drug exposures and 349 procedures.")]
+story += [table([["Rule", "How"],
+                 ["No identifiers", "Research IDs; OMOP IDs are hashes; visit IDs come from the keyed stay key"],
+                 ["Dates hidden, intervals kept", "Every date of one patient moves by the same keyed offset of up to 183 days; age 90 and over shown as 90"],
+                 ["Left out", "Patients who refused research; anything labelled or restricted; sensitive diagnosis codes; all free text"],
+                 ["Codes", "ICD-10, LOINC and ATC kept as source values; standard concepts once the OMOP vocabularies are loaded from Athena"]],
+                [0.28, 0.72], bold_first=True)]
+story += H2("Search over clinical notes")
+story += [P("`GET /api/v1/notes/search` searches discharge summaries, admission and visit notes, and report conclusions, ranked "
+            "and with highlighted snippets (PostgreSQL full-text search). It is authorised as a FHIR DocumentReference search, so "
+            "clinicians and partners can use it; row-level security limits results to the caller's facility, consent and labels. "
+            "Roles whose access masks free text (coded, masked, de-identified) are refused, because matching on hidden text "
+            "would reveal it.")]
+
 # 12 Environments
 story += H1("Environments and deployment")
 story += [table([["Compose profile", "Services", "Measured memory"],
@@ -706,6 +729,7 @@ story += [table([["Compose profile", "Services", "Measured memory"],
                  ["orchestration", "Airflow (standalone)", "about 0.9 GB"],
                  ["monitoring", "Prometheus, Grafana, postgres and Kafka exporters", "about 0.35 GB"],
                  ["ml", "MLflow, JupyterHub (plus one process per open notebook)", "about 0.55 GB; about 1 GB with a notebook open"],
+                 ["exchange", "HAPI FHIR exchange server (its database on the metadata PostgreSQL)", "about 0.75 GB"],
                  ["tools (on demand)", "Restore drill, FHIR validation, model training", "about 0.8 GB while running"]],
                 [0.18, 0.6, 0.22], bold_first=True)]
 story += [P("Measured with the 16 phase 1 services running together: about 2.5 GB; the ML profile adds 0.55 to 1 GB. "
@@ -777,7 +801,7 @@ story += [table([["Suite", "Tests", "Covers", "Result"],
                  ["dbt data tests", "319", "Keys, foreign keys across domains, allowed values, code sets, mart grain; every itemised invoice adds up to its total", "All pass"],
                  ["Whiteboard data, end to end", "5", "Labelled HIV tests and antiretrovirals hidden without the label and shown with it; finance sees charges but not lab rows; claims officers see approvers, finance analysts do not; operations closed to claims officers", "All pass"],
                  ["API unit tests", "8", "Masking, FHIR mapping, de-identification, date search, fail-closed context", "All pass"],
-                 ["API integration tests", "22", "All roles end to end, consent and break-glass audit, paging, injection, catalogue, database fail-closed, every new FHIR type, HIV labels on tests and medicines, KPI areas", "All pass"],
+                 ["API integration tests", "26", "All roles end to end, consent and break-glass audit, paging, injection, catalogue, database fail-closed, every new FHIR type, HIV labels on tests and medicines, KPI areas, notes search", "All pass"],
                  ["Pipeline change test", "3", "Insert, update and delete in the source reach the lakehouse", "All pass"],
                  ["Publish safety test", "1", "One bad row blocks the whole publish; the next clean run publishes", "Pass"],
                  ["Gateway test", "4", "Keycloak token accepted; no token and forged token rejected; public metadata", "All pass"],
@@ -787,6 +811,9 @@ story += [table([["Suite", "Tests", "Covers", "Result"],
                  ["Alert rule tests", "9", "promtool unit tests for staleness, break-glass, audit failures, error rate, lag, denials", "All pass"],
                  ["Airflow runs", "2 DAGs", "15-minute build publishes, then rebuilds the ML zone; nightly reconciliation 6 of 6 checks pass", "All pass"],
                  ["ML zone data tests", "16", "No identifier columns; no refused or restricted patient; keys, labels and features in range", "All pass"],
+                 ["OMOP data tests", "36", "Keys and links between OMOP tables; no refused, restricted or labelled patient; no identifiers, free text or sensitive codes; dates shifted, the same shift within a patient", "All pass"],
+                 ["Exchange server", "6", "Partner reads the consented records through the gateway; clinician refused; writes and deletes refused; a record the partner may not see is removed on the next load; hourly Airflow refresh", "All pass"],
+                 ["Superset charts", "41", "Every chart's query, as the read-only BI login", "All return data"],
                  ["Workbench end to end", "1", "Sign-in, example notebook in a real kernel, 5 identifiable schemas refused, 7 services unreachable", "Pass"],
                  ["Model training", "2 runs", "Same data and settings give identical results; model reloads from the registry and scores", "Pass"],
                  ["Approval refusals", "2", "Superseded version and synthetic-data version both refused", "All pass"],
@@ -843,12 +870,13 @@ story += [P("**Status, 7 November 2026:** every Stream A item is built and teste
             "source (waiting for access) and the security checklist. Stream B weeks 1 and 2 are built and tested on synthetic "
             "data: ML schema, JupyterHub, MLflow, readmission model with accuracy by group and a model card. Next in Stream B: "
             "the prediction endpoint, FHIR RiskAssessment and the Evidently drift report; then retraining on real data. "
-            "**16 November 2026:** the data map from the planning whiteboard is built in four stages: costs and "
+            "**16 November 2026:** phase 3 is built (FHIR exchange server, OMOP research model, notes search), with four more "
+            "Superset dashboards. The data map from the planning whiteboard is built in four stages: costs and "
             "insurance, investigations and theatre, pharmacy, and operations.")]
 story += H2("Moved after the pilot to fit 3 weeks")
 story += bullets(["Kubernetes, failover and a second site", "Further sources and Apache NiFi", "Document OCR for scanned paper (Apache Tika and Tesseract)", "OpenBao, OpenSearch and OpenMetadata",
                   "Feast, Spark and KServe (the pilot uses dbt feature tables, pandas and a prediction endpoint in the API)",
-                  "The claim-denial model", "Phase 3: HAPI FHIR server for exchange, the OMOP research model, search over clinical notes"])
+                  "The claim-denial model"])
 
 # 17 Decisions made and risks
 story += H1("Decisions made and risks")
@@ -911,7 +939,8 @@ story += [table([["Variable", "Used by", "Purpose"],
                  ["HDW_KEYCLOAK_PUBLIC_URL", "api, superset, keycloak", "Public issuer URL for tokens"],
                  ["KEYCLOAK_*, SUPERSET_*, AIRFLOW_*", "identity, bi, orchestration", "Admin, database and OAuth secrets for those services"],
                  ["MLFLOW_DB_PASSWORD, HDW_S3_MLFLOW_*", "mlflow", "MLflow's metadata database login and its bucket-limited storage key"],
-                 ["JUPYTERHUB_DEV_PASSWORD, JUPYTERHUB_OAUTH_CLIENT_SECRET", "jupyterhub", "Dev sign-in password; Keycloak client secret for oidc mode"]],
+                 ["JUPYTERHUB_DEV_PASSWORD, JUPYTERHUB_OAUTH_CLIENT_SECRET", "jupyterhub", "Dev sign-in password; Keycloak client secret for oidc mode"],
+                 ["HAPI_DB_PASSWORD, HDW_EXCHANGE_PARTNER_ORG", "fhir-exchange, exchange-load", "Exchange server's database login; the partner whose view is copied"]],
                 [0.4, 0.22, 0.38], bold_first=True),
           P("All values are generated by `scripts/init-env.sh` into `.env`, which is never committed. In production, OpenBao supplies them.", "small")]
 
