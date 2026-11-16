@@ -1,0 +1,42 @@
+version: 2
+# OMOP CDM 5.4 research model. Tables follow the CDM's column names and types; see README.md for what is and is
+# not mapped yet.
+models:
+  - name: person
+    description: One row per eligible patient; year and month of birth from the shifted birth date.
+    columns:
+      - {name: person_id, data_tests: [unique, not_null]}
+      - {name: person_source_value, description: Research ID (the same pseudonym as the ML zone), data_tests: [unique, not_null]}
+      - {name: gender_concept_id, data_tests: [{accepted_values: {arguments: {values: [8507, 8532, 0]}}}]}
+  - name: care_site
+    columns:
+      - {name: care_site_id, data_tests: [unique, not_null]}
+  - name: visit_occurrence
+    columns:
+      - {name: visit_occurrence_id, data_tests: [unique, not_null]}
+      - {name: person_id, data_tests: [not_null, {relationships: {arguments: {to: ref('person'), field: person_id}}}]}
+      - {name: visit_concept_id, data_tests: [{accepted_values: {arguments: {values: [9201, 9202, 262]}}}]}
+      - {name: visit_start_date, data_tests: [not_null]}
+      - {name: visit_end_date, data_tests: [not_null]}
+  - name: condition_occurrence
+    columns:
+      - {name: condition_occurrence_id, data_tests: [unique, not_null]}
+      - {name: person_id, data_tests: [not_null, {relationships: {arguments: {to: ref('person'), field: person_id}}}]}
+      - {name: visit_occurrence_id, data_tests: [{relationships: {arguments: {to: ref('visit_occurrence'), field: visit_occurrence_id}}}]}
+  - name: procedure_occurrence
+    columns:
+      - {name: procedure_occurrence_id, data_tests: [unique, not_null]}
+      - {name: person_id, data_tests: [not_null, {relationships: {arguments: {to: ref('person'), field: person_id}}}]}
+  - name: drug_exposure
+    columns:
+      - {name: drug_exposure_id, data_tests: [unique, not_null]}
+      - {name: person_id, data_tests: [not_null, {relationships: {arguments: {to: ref('person'), field: person_id}}}]}
+  - name: measurement
+    columns:
+      - {name: measurement_id, data_tests: [unique, not_null]}
+      - {name: person_id, data_tests: [not_null, {relationships: {arguments: {to: ref('person'), field: person_id}}}]}
+  - name: observation_period
+    columns:
+      - {name: observation_period_id, data_tests: [unique, not_null]}
+      - {name: person_id, data_tests: [unique, not_null, {relationships: {arguments: {to: ref('person'), field: person_id}}}]}
+  - name: cdm_source

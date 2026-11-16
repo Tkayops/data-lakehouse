@@ -11,11 +11,15 @@ selectors:
             - union:
                 - {method: path, value: models/ml}
                 - {method: path, value: tests/ml}
+                - {method: path, value: models/omop}
+                - {method: path, value: tests/omop}
   - name: ml
     description: >
-      The ML zone, rebuilt from the published tables after each warehouse publish (`dbt build --selector ml`).
-      Its failures never block a publish.
+      The ML zone and the OMOP research model, rebuilt from the published tables after each warehouse publish
+      (`dbt build --selector ml`). Their failures never block a publish.
     definition:
       union:
         - {method: path, value: models/ml}
         - {method: path, value: tests/ml}
+        - {method: path, value: models/omop}
+        - {method: path, value: tests/omop}

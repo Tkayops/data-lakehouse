@@ -17,3 +17,13 @@
 {% macro suppress(expr) -%}
   case when ({{ expr }}) < 5 then null else ({{ expr }}) end
 {%- endmacro %}
+
+{# A stable positive 60-bit integer from a text key, for OMOP's integer IDs. #}
+{% macro omop_id(expr) -%}
+  ('x' || substr(md5({{ expr }}), 1, 15))::bit(60)::bigint
+{%- endmacro %}
+
+{# Moves a timestamp or date by the patient's research date shift (governance.date_shift_days). #}
+{% macro shifted(expr, shift='shift') -%}
+  ({{ expr }} + make_interval(days => {{ shift }}))
+{%- endmacro %}

@@ -81,6 +81,10 @@ models:
     ml:
       +schema: ml
       +materialized: table
+    # The OMOP CDM 5.4 research model, built with the ML zone and read by data scientists as hdw_ml.
+    omop:
+      +schema: omop
+      +materialized: table
 
 seeds:
   hdw:

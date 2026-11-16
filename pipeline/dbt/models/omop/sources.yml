@@ -1,0 +1,11 @@
+version: 2
+# Live, published tables the OMOP research model is derived from. Built in the `ml` run (selectors.yml), after the
+# warehouse run has published, like the ML zone.
+sources:
+  - {name: omop_core, schema: core, tables: [{name: patient}, {name: facility}, {name: product}]}
+  - {name: omop_inpatient, schema: clinical_inpatient,
+     tables: [{name: admission}, {name: diagnosis}, {name: observation}, {name: procedure}]}
+  - {name: omop_outpatient, schema: clinical_outpatient, tables: [{name: visit}, {name: diagnosis}]}
+  - {name: omop_diagnostics, schema: diagnostics, tables: [{name: service_request}, {name: lab_result}, {name: test_definition}]}
+  - {name: omop_pharmacy, schema: pharmacy, tables: [{name: medication_request}, {name: medication}]}
+  - {name: omop_governance, schema: governance, tables: [{name: consent}]}
