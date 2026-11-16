@@ -23,6 +23,9 @@ sources:
       - {name: remittances, identifier: billing_remittances}
       - {name: invoices, identifier: billing_invoices}
       - {name: payments, identifier: billing_payments}
+      - {name: charges, identifier: billing_charges}
+      - {name: premium_payments, identifier: billing_premium_payments}
+      - {name: preauthorizations, identifier: billing_preauthorizations}
   - name: erp
     schema: staging
     tables:

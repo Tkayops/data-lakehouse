@@ -31,6 +31,9 @@ vars:
     - claims.claim
     - claims.claim_line
     - claims.remittance
+    - claims.premium_payment
+    - claims.preauthorization
+    - claims.benefit_balance
     - sales.customer
     - sales.sales_order
     - sales.order_line
@@ -40,6 +43,7 @@ vars:
     - procurement.stock_level
     - finance.invoice
     - finance.payment
+    - finance.charge_item
     - finance.gl_entry
     - finance.budget
     - governance.consent

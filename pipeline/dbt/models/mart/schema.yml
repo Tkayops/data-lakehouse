@@ -18,3 +18,12 @@ models:
   - name: procurement_monthly
     description: Purchasing spend and lead time per vendor, facility and month.
     data_tests: [{unique_combination: {columns: [month, vendor_id, facility_id]}}]
+  - name: cost_by_category_monthly
+    description: Itemised charges per facility, care setting, cost category and month.
+    data_tests: [{unique_combination: {columns: [month, facility_id, care_setting, category]}}]
+  - name: insurance_benefits_yearly
+    description: Premiums due and paid, benefits used and left, per insurer, cover type, plan and year.
+    data_tests: [{unique_combination: {columns: [benefit_year, payer_org, coverage_type, plan_name]}}]
+  - name: preauthorization_quarterly
+    description: Pre-authorisation requests, decisions and amounts per insurer and quarter.
+    data_tests: [{unique_combination: {columns: [quarter, payer_org]}}]

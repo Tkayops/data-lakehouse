@@ -7,6 +7,14 @@ models:
     data_tests:
     - not_null
     - unique
+  - name: ownership
+    data_tests:
+    - accepted_values:
+        values:
+        - public
+        - private
+        - faith_based
+        - ngo
 - name: core__organization
   columns:
   - name: org_id
@@ -174,6 +182,26 @@ models:
   - name: confidentiality
     data_tests:
     - *id001
+  - name: admit_source
+    data_tests:
+    - accepted_values:
+        values:
+        - emergency
+        - outpatient
+        - referral
+        - transfer
+        - self
+        - born_here
+  - name: referred_from_facility_id
+    data_tests:
+    - relationships:
+        to: ref('core__facility')
+        field: facility_id
+  - name: discharged_to_facility_id
+    data_tests:
+    - relationships:
+        to: ref('core__facility')
+        field: facility_id
 - name: clinical_inpatient__diagnosis
   columns:
   - name: diagnosis_id
@@ -255,6 +283,19 @@ models:
   - name: confidentiality
     data_tests:
     - *id001
+  - name: referral_source
+    data_tests:
+    - accepted_values:
+        values:
+        - self
+        - follow_up
+        - referral
+        - community_health_worker
+  - name: referred_to_facility_id
+    data_tests:
+    - relationships:
+        to: ref('core__facility')
+        field: facility_id
 - name: clinical_outpatient__diagnosis
   columns:
   - name: diagnosis_id
@@ -298,6 +339,13 @@ models:
         - active
         - cancelled
         - expired
+  - name: coverage_type
+    data_tests:
+    - accepted_values:
+        values:
+        - public
+        - private
+        - corporate
 - name: claims__claim
   columns:
   - name: claim_id
@@ -633,3 +681,122 @@ models:
   - name: period_start
     data_tests:
     - not_null
+- name: claims__premium_payment
+  columns:
+  - name: payment_id
+    data_tests:
+    - not_null
+    - unique
+  - name: coverage_id
+    data_tests:
+    - not_null
+    - relationships:
+        to: ref('claims__coverage')
+        field: coverage_id
+  - name: amount
+    data_tests:
+    - not_null
+- name: claims__preauthorization
+  columns:
+  - name: preauth_id
+    data_tests:
+    - not_null
+    - unique
+  - name: coverage_id
+    data_tests:
+    - not_null
+    - relationships:
+        to: ref('claims__coverage')
+        field: coverage_id
+  - name: patient_id
+    data_tests:
+    - not_null
+    - relationships:
+        to: ref('core__patient')
+        field: patient_id
+  - name: payer_org
+    data_tests:
+    - not_null
+    - relationships:
+        to: ref('core__organization')
+        field: org_id
+  - name: encounter_id
+    data_tests:
+    - relationships:
+        to: ref('core__encounter')
+        field: encounter_id
+  - name: facility_id
+    data_tests:
+    - not_null
+    - relationships:
+        to: ref('core__facility')
+        field: facility_id
+  - name: status
+    data_tests:
+    - not_null
+    - accepted_values:
+        values:
+        - pending
+        - approved
+        - partially_approved
+        - denied
+- name: claims__benefit_balance
+  data_tests:
+  - unique_combination:
+      columns:
+      - coverage_id
+      - benefit_year
+  columns:
+  - name: coverage_id
+    data_tests:
+    - not_null
+    - relationships:
+        to: ref('claims__coverage')
+        field: coverage_id
+  - name: benefits_remaining
+    data_tests:
+    - not_null
+- name: finance__charge_item
+  columns:
+  - name: charge_id
+    data_tests:
+    - not_null
+    - unique
+  - name: invoice_id
+    data_tests:
+    - not_null
+    - relationships:
+        to: ref('finance__invoice')
+        field: invoice_id
+  - name: encounter_id
+    data_tests:
+    - relationships:
+        to: ref('core__encounter')
+        field: encounter_id
+  - name: facility_id
+    data_tests:
+    - not_null
+    - relationships:
+        to: ref('core__facility')
+        field: facility_id
+  - name: product_id
+    data_tests:
+    - relationships:
+        to: ref('core__product')
+        field: product_id
+  - name: category
+    data_tests:
+    - not_null
+    - accepted_values:
+        values:
+        - consultation
+        - laboratory
+        - imaging
+        - procedure
+        - theatre
+        - accommodation
+        - attendant
+        - meals
+        - pharmacy
+        - transport
+        - other
