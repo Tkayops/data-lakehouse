@@ -924,3 +924,47 @@ test_allow_rule_matches_decision if {
 	authz.allow with input as req(clinician, "TREAT", encounter)
 	not authz.allow with input as req(clinician, "HPAYMT", encounter)
 }
+
+# ---------------------------------------------------------------------------
+# diagnostics domain (lab and imaging orders, results, reports, documents)
+# ---------------------------------------------------------------------------
+
+test_clinician_diagnostics_is_care_team if {
+	subject := object.union(clinician, {"scopes": ["hdw/diagnostics.read"]})
+	d := decide(req(subject, "TREAT", dataset(["diagnostics"])))
+	allowed(d, "care_team")
+}
+
+test_clinician_diagnostics_needs_dataset_scope if {
+	d := decide(req(clinician, "TREAT", dataset(["diagnostics"])))
+	denied(d)
+	has_reason(d, "scope missing")
+}
+
+test_claims_officer_diagnostics_is_coded if {
+	d := decide(req(claims_officer, "HPAYMT", dataset(["diagnostics"])))
+	allowed(d, "coded")
+	d.mask_tags == coded_tags
+}
+
+test_finance_analyst_diagnostics_rows_denied if {
+	d := decide(req(finance_analyst, "HOPERAT", dataset(["diagnostics"])))
+	denied(d)
+	has_reason(d, "aggregate access only")
+}
+
+test_finance_analyst_diagnostics_aggregate_allowed if {
+	d := decide(req(finance_analyst, "HOPERAT", aggregate(["diagnostics"])))
+	allowed(d, "aggregate")
+}
+
+test_data_scientist_diagnostics_is_deidentified if {
+	d := decide(req(data_scientist, "HRESCH", dataset(["diagnostics"])))
+	allowed(d, "deidentified")
+	"patient_id" in d.mask_tags
+}
+
+test_auditor_has_no_diagnostics if {
+	d := decide(req(auditor, "HOPERAT", dataset(["diagnostics"])))
+	denied(d)
+}

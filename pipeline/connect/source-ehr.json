@@ -7,7 +7,7 @@
   "database.password": "${env:DEBEZIUM_PASSWORD}",
   "database.dbname": "source",
   "topic.prefix": "src",
-  "schema.include.list": "ehr,billing,erp",
+  "schema.include.list": "ehr,billing,erp,lis",
   "publication.name": "dbz_publication",
   "publication.autocreate.mode": "disabled",
   "slot.name": "hdw_slot",

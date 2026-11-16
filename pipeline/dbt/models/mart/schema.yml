@@ -27,3 +27,9 @@ models:
   - name: preauthorization_quarterly
     description: Pre-authorisation requests, decisions and amounts per insurer and quarter.
     data_tests: [{unique_combination: {columns: [quarter, payer_org]}}]
+  - name: investigations_monthly
+    description: Tests and scans per facility, test and month; sensitive tests excluded.
+    data_tests: [{unique_combination: {columns: [month, facility_id, test_code]}}]
+  - name: theatre_monthly
+    description: Operating theatre bookings, cancellations and hours per theatre and month.
+    data_tests: [{unique_combination: {columns: [month, facility_id, theatre]}}]

@@ -27,6 +27,15 @@ vars:
     - clinical_inpatient.observation
     - clinical_outpatient.visit
     - clinical_outpatient.diagnosis
+    - clinical_inpatient.procedure
+    - clinical_inpatient.theatre_booking
+    - clinical_inpatient.discharge_summary
+    - clinical_outpatient.symptom
+    - diagnostics.test_definition
+    - diagnostics.service_request
+    - diagnostics.diagnostic_report
+    - diagnostics.lab_result
+    - diagnostics.document
     - claims.coverage
     - claims.claim
     - claims.claim_line

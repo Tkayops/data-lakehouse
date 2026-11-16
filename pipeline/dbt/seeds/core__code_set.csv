@@ -17,3 +17,28 @@ LOINC,8867-4,Heart rate
 LOINC,8310-5,Body temperature
 LOINC,8480-6,Systolic blood pressure
 LOINC,59408-5,Oxygen saturation by pulse oximetry
+ICD-10,R05,Cough
+ICD-10,R06.0,Dyspnoea
+ICD-10,R10.4,Other and unspecified abdominal pain
+ICD-10,R11,Nausea and vomiting
+ICD-10,R19.7,"Diarrhoea, unspecified"
+ICD-10,R30.0,Dysuria
+ICD-10,R50.9,"Fever, unspecified"
+ICD-10,R51,Headache
+ICD-10,R53,Malaise and fatigue
+ICD-10,R60.0,Localized oedema
+ICD-10,R63.1,Polydipsia
+ICD-10,R63.4,Abnormal weight loss
+LOINC,58410-2,CBC panel - Blood by Automated count
+LOINC,718-7,Hemoglobin [Mass/volume] in Blood
+LOINC,6690-2,Leukocytes [#/volume] in Blood by Automated count
+LOINC,777-3,Platelets [#/volume] in Blood by Automated count
+LOINC,2345-7,Glucose [Mass/volume] in Serum or Plasma
+LOINC,4548-4,Hemoglobin A1c/Hemoglobin.total in Blood
+LOINC,2160-0,Creatinine [Mass/volume] in Serum or Plasma
+LOINC,70569-9,Plasmodium sp Ag [Presence] in Blood by Rapid immunoassay
+LOINC,5799-2,Leukocyte esterase [Presence] in Urine by Test strip
+LOINC,25836-8,HIV 1 RNA [#/volume] (viral load) in Serum or Plasma by NAA with probe detection
+LOINC,36643-5,XR Chest 2 Views
+LOINC,11525-3,US Pelvis Fetus for pregnancy
+LOINC,24725-4,CT Head

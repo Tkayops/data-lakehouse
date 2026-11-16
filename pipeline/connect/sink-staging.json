@@ -1,6 +1,6 @@
 {
   "connector.class": "io.debezium.connector.jdbc.JdbcSinkConnector",
-  "topics.regex": "src\\.(ehr|billing|erp)\\..*",
+  "topics.regex": "src\\.(ehr|billing|erp|lis)\\..*",
   "connection.url": "jdbc:postgresql://warehouse:5432/hdw",
   "connection.username": "hdw_loader",
   "connection.password": "${env:HDW_LOADER_PASSWORD}",

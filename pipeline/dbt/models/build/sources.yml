@@ -13,6 +13,10 @@ sources:
       - {name: visits, identifier: ehr_visits}
       - {name: visit_diagnoses, identifier: ehr_visit_diagnoses}
       - {name: consents, identifier: ehr_consents}
+      - {name: procedures, identifier: ehr_procedures}
+      - {name: theatre_bookings, identifier: ehr_theatre_bookings}
+      - {name: discharge_summaries, identifier: ehr_discharge_summaries}
+      - {name: visit_symptoms, identifier: ehr_visit_symptoms}
   - name: billing
     schema: staging
     tables:
@@ -40,3 +44,11 @@ sources:
       - {name: stock_levels, identifier: erp_stock_levels}
       - {name: gl_entries, identifier: erp_gl_entries}
       - {name: budgets, identifier: erp_budgets}
+  - name: lis
+    schema: staging
+    tables:
+      - {name: tests, identifier: lis_tests}
+      - {name: orders, identifier: lis_orders}
+      - {name: results, identifier: lis_results}
+      - {name: reports, identifier: lis_reports}
+      - {name: documents, identifier: lis_documents}

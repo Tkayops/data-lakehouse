@@ -46,7 +46,7 @@ DBT_DIR = "/opt/hdw/dbt"
 DBT_OK_MARKER = "HDW_DBT_BUILD_OK"
 
 # Source table -> staging mirror written by the Debezium JDBC sink.
-# The demo source keeps each system in its own schema (ehr, billing, erp); the sink names the
+# The demo source keeps each system in its own schema (ehr, billing, erp, lis); the sink names the
 # mirror <schema>_<table> in the staging schema.
 RECONCILE_PAIRS: dict[str, str] = {
     "ehr.patients": "staging.ehr_patients",
@@ -55,6 +55,8 @@ RECONCILE_PAIRS: dict[str, str] = {
     "billing.claims": "staging.billing_claims",
     "billing.invoices": "staging.billing_invoices",
     "erp.purchase_orders": "staging.erp_purchase_orders",
+    "lis.orders": "staging.lis_orders",
+    "lis.results": "staging.lis_results",
 }
 # Optional SQL predicates applied to the staging side only, for example to skip rows the sink
 # keeps as soft deletes: {"staging.ehr_patients": "NOT coalesce(__deleted::boolean, false)"}.

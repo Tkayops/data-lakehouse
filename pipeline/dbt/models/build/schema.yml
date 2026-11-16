@@ -800,3 +800,215 @@ models:
         - pharmacy
         - transport
         - other
+- name: diagnostics__test_definition
+  columns:
+  - name: test_code
+    data_tests:
+    - not_null
+    - unique
+  - name: panel_code
+    data_tests:
+    - relationships:
+        to: ref('diagnostics__test_definition')
+        field: test_code
+  - name: category
+    data_tests:
+    - not_null
+    - accepted_values:
+        values:
+        - laboratory
+        - imaging
+- name: diagnostics__service_request
+  columns:
+  - name: order_id
+    data_tests:
+    - not_null
+    - unique
+  - name: patient_id
+    data_tests:
+    - not_null
+    - relationships:
+        to: ref('core__patient')
+        field: patient_id
+  - name: encounter_id
+    data_tests:
+    - not_null
+    - relationships:
+        to: ref('core__encounter')
+        field: encounter_id
+  - name: facility_id
+    data_tests:
+    - not_null
+    - relationships:
+        to: ref('core__facility')
+        field: facility_id
+  - name: requester_provider_id
+    data_tests:
+    - relationships:
+        to: ref('core__provider')
+        field: provider_id
+  - name: test_code
+    data_tests:
+    - not_null
+    - relationships:
+        to: ref('diagnostics__test_definition')
+        field: test_code
+  - name: priority
+    data_tests:
+    - accepted_values:
+        values:
+        - routine
+        - urgent
+        - stat
+  - name: status
+    data_tests:
+    - accepted_values:
+        values:
+        - completed
+        - cancelled
+- name: diagnostics__diagnostic_report
+  columns:
+  - name: report_id
+    data_tests:
+    - not_null
+    - unique
+  - name: order_id
+    data_tests:
+    - not_null
+    - unique
+    - relationships:
+        to: ref('diagnostics__service_request')
+        field: order_id
+  - name: status
+    data_tests:
+    - accepted_values:
+        values:
+        - final
+        - amended
+        - preliminary
+- name: diagnostics__lab_result
+  columns:
+  - name: result_id
+    data_tests:
+    - not_null
+    - unique
+  - name: order_id
+    data_tests:
+    - not_null
+    - relationships:
+        to: ref('diagnostics__service_request')
+        field: order_id
+  - name: test_code
+    data_tests:
+    - not_null
+    - relationships:
+        to: ref('diagnostics__test_definition')
+        field: test_code
+  - name: interpretation
+    data_tests:
+    - not_null
+    - accepted_values:
+        values:
+        - N
+        - H
+        - L
+        - POS
+        - NEG
+- name: diagnostics__document
+  columns:
+  - name: document_id
+    data_tests:
+    - not_null
+    - unique
+  - name: report_id
+    data_tests:
+    - not_null
+    - relationships:
+        to: ref('diagnostics__diagnostic_report')
+        field: report_id
+  - name: ocr_status
+    data_tests:
+    - accepted_values:
+        values:
+        - pending
+        - done
+        - not_needed
+- name: clinical_inpatient__procedure
+  columns:
+  - name: procedure_id
+    data_tests:
+    - not_null
+    - unique
+  - name: encounter_id
+    data_tests:
+    - not_null
+    - relationships:
+        to: ref('clinical_inpatient__admission')
+        field: encounter_id
+  - name: surgeon_provider_id
+    data_tests:
+    - relationships:
+        to: ref('core__provider')
+        field: provider_id
+  - name: procedure_type
+    data_tests:
+    - accepted_values:
+        values:
+        - surgical
+        - obstetric
+        - diagnostic
+        - therapeutic
+  - name: outcome
+    data_tests:
+    - accepted_values:
+        values:
+        - successful
+        - complication
+- name: clinical_inpatient__theatre_booking
+  columns:
+  - name: booking_id
+    data_tests:
+    - not_null
+    - unique
+  - name: encounter_id
+    data_tests:
+    - not_null
+    - relationships:
+        to: ref('clinical_inpatient__admission')
+        field: encounter_id
+  - name: procedure_id
+    data_tests:
+    - relationships:
+        to: ref('clinical_inpatient__procedure')
+        field: procedure_id
+  - name: status
+    data_tests:
+    - accepted_values:
+        values:
+        - completed
+        - cancelled
+        - postponed
+- name: clinical_inpatient__discharge_summary
+  columns:
+  - name: encounter_id
+    data_tests:
+    - not_null
+    - unique
+    - relationships:
+        to: ref('clinical_inpatient__admission')
+        field: encounter_id
+- name: clinical_outpatient__symptom
+  columns:
+  - name: symptom_id
+    data_tests:
+    - not_null
+    - unique
+  - name: encounter_id
+    data_tests:
+    - not_null
+    - relationships:
+        to: ref('clinical_outpatient__visit')
+        field: encounter_id
+  - name: symptom_code
+    data_tests:
+    - not_null

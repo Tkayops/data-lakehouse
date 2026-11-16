@@ -2,9 +2,10 @@ version: 2
 # Live, published tables (created by db/migrations, filled by the publish step).
 sources:
   - {name: live_core, schema: core, tables: [{name: facility}, {name: organization}, {name: vendor}, {name: product}, {name: encounter}]}
-  - {name: live_inpatient, schema: clinical_inpatient, tables: [{name: admission}]}
+  - {name: live_inpatient, schema: clinical_inpatient, tables: [{name: admission}, {name: procedure}, {name: theatre_booking}]}
   - {name: live_outpatient, schema: clinical_outpatient, tables: [{name: visit}]}
   - {name: live_claims, schema: claims, tables: [{name: claim}, {name: remittance}, {name: coverage}, {name: preauthorization}, {name: benefit_balance}]}
   - {name: live_finance, schema: finance, tables: [{name: gl_entry}, {name: budget}, {name: invoice}, {name: payment}, {name: charge_item}]}
   - {name: live_sales, schema: sales, tables: [{name: sales_order}, {name: order_line}]}
   - {name: live_procurement, schema: procurement, tables: [{name: purchase_order}, {name: goods_receipt}]}
+  - {name: live_diagnostics, schema: diagnostics, tables: [{name: test_definition}, {name: service_request}, {name: diagnostic_report}, {name: lab_result}]}
