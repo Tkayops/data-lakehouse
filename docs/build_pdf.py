@@ -25,7 +25,7 @@ from reportlab.platypus.tableofcontents import TableOfContents
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "docs" / "Data-Lakehouse-Documentation.pdf"
-VERSION, DATE = "1.2", "7 November 2026"
+VERSION, DATE = "1.3", "16 November 2026"
 
 # Fonts and palette -------------------------------------------------------------------------------
 FONTS = pathlib.Path("/usr/share/fonts/truetype/noto")
@@ -87,8 +87,8 @@ def code(text):
     return Preformatted(text.strip("\n"), S["code"])
 
 
-def table(rows, widths, head=True, bold_first=False, size=None, right=()):
-    """A styled table. `right` lists column indexes to right-align (amounts). Tables up to 22 rows are kept whole
+def table(rows, widths, head=True, bold_first=False, size=None, right=(), pad=6, upper=True):
+    """A styled table. `right` lists column indexes to right-align (amounts); `pad` and `upper` tighten wide grids. Tables up to 22 rows are kept whole
     (see keep_with_headings); longer ones split and repeat their header row on each page."""
     cell, cellb, cellr = S["cell"], S["cellb"], S["cellr"]
     if size:
@@ -100,7 +100,8 @@ def table(rows, widths, head=True, bold_first=False, size=None, right=()):
         out = []
         for c, v in enumerate(row):
             if r == 0 and head:
-                out.append(Paragraph(md(str(v)).upper(), S["headr"] if c in right else S["head"]))
+                text = md(str(v)).upper() if upper else md(str(v))
+                out.append(Paragraph(text, S["headr"] if c in right else S["head"]))
             elif c in right:
                 out.append(Paragraph(md(str(v)), cellr))
             else:
@@ -109,7 +110,7 @@ def table(rows, widths, head=True, bold_first=False, size=None, right=()):
     t = Table(data, colWidths=[w * WIDTH for w in widths], repeatRows=1 if head else 0)
     style = [("VALIGN", (0, 0), (-1, -1), "TOP"), ("LINEBELOW", (0, 0), (-1, -1), 0.4, LINE),
              ("TOPPADDING", (0, 0), (-1, -1), 4.5), ("BOTTOMPADDING", (0, 0), (-1, -1), 4.5),
-             ("LEFTPADDING", (0, 0), (-1, -1), 6), ("RIGHTPADDING", (0, 0), (-1, -1), 6)]
+             ("LEFTPADDING", (0, 0), (-1, -1), pad), ("RIGHTPADDING", (0, 0), (-1, -1), pad)]
     first = 1 if head else 0
     style += [("BACKGROUND", (0, r), (-1, r), STRIPE) for r in range(first + 1, len(rows), 2)]
     if head:
@@ -236,7 +237,7 @@ def architecture_drawing():
 
     for label, y in [("Sources", 58), ("Ingest", 140), ("Bus", 220), ("Lakehouse", 326), ("Serve", 440), ("Gateway", 526), ("Users", 604)]:
         text(0, y, label, 11.5, color=MUTED)
-    for i, s in enumerate(["EHR", "Billing", "ERP", "Pharmacy", "HIE, files", "Paper scans"]):
+    for i, s in enumerate(["EHR", "Billing", "ERP", "Lab (LIS)", "HIE, files", "Paper scans"]):
         x = 116 + i * 104.8
         box(x, 32, 92, 40)
         text(x + 46, 57, s, 12, anchor="middle")
@@ -259,7 +260,7 @@ def architecture_drawing():
     text(660, 256, "archive", 11, color=MUTED)
     box(116, 268, 440, 110, fill=TINT)
     text(130, 292, "PostgreSQL 18: curated, governed tables", bold=True)
-    for x, w, s in [(130, 90, "staging"), (238, 190, "core + 5 domain schemas"), (446, 96, "mart")]:
+    for x, w, s in [(130, 90, "staging"), (238, 190, "core + 8 domain schemas"), (446, 96, "mart")]:
         box(x, 308, w, 32)
         text(x + w / 2, 328, s, 12, anchor="middle")
     arrow(220, 324, 236, 324)
@@ -308,7 +309,7 @@ story = []
 # Cover
 story += [Spacer(1, 92 * mm),
           table([["Item", "Detail"],
-                 ["Scope", "Clinical (inpatient, outpatient), finance, sales, claims and procurement"],
+                 ["Scope", "Clinical (inpatient, outpatient), investigations (lab and imaging), pharmacy, finance, sales, claims and insurance, procurement, and hospital operations"],
                  ["Platform", "Apache Iceberg · PostgreSQL 18 · Apache Kafka · Debezium · dbt · Open Policy Agent · FastAPI · Keycloak · Apache APISIX · Apache Superset · JupyterHub · MLflow"],
                  ["Standard", "HL7 FHIR R4 (4.0.1) for access policy, resources, consent, audit and provenance"],
                  ["Status", "Phase 1 built and tested for the pilot. Phase 2 (ML) built and tested on synthetic data: training data, workbench, model registry and the first model. Next: the prediction endpoint and a real source"]], [0.18, 0.82], bold_first=True),
@@ -320,11 +321,13 @@ story += [Paragraph("Contents", S["h1"].clone("toch", spaceAfter=12)), toc, Page
 
 # 1 Executive summary
 story += H1("Executive summary")
-story += [P("The data lakehouse brings five business domains together in two tiers: every raw change kept in Apache "
+story += [P("The data lakehouse brings the hospital's domains together in two tiers: every raw change kept in Apache "
             "Iceberg tables on object storage, and curated, governed tables in PostgreSQL. Every read "
             "passes a FHIR-based policy check and is audited. Phase 1 is built and tested for the pilot, including backups "
             "with a restore drill, monitoring, a raw archive and FHIR validation. Phase 2 adds de-identified training data, a "
-            "notebook workbench, a model registry and the first model. 104 policy tests, 223 data tests and 24 API tests pass.", "lead")]
+            "notebook workbench, a model registry and the first model. The data map from the planning whiteboard is built: itemised "
+            "costs, insurance benefits, investigations, procedures and theatre, pharmacy, and hospital operations. 118 policy "
+            "tests, 335 data tests and 24 API tests pass.", "lead")]
 story += bullets([
     "**What it does:** pulls data from existing systems through change-data-capture (and, planned, OCR for scanned paper), checks it, publishes it in one transaction, "
     "and serves it through a FHIR R4 API and dashboards. Access follows roles, purpose of use, patient consent and sensitivity labels.",
@@ -351,7 +354,10 @@ story += [table([["Domain", "Covers", "Main FHIR resources"],
                  ["Finance", "Invoices, payments, general ledger, budgets", "Invoice, Account, PaymentReconciliation"],
                  ["Sales", "Customers, orders, products and packages", "ChargeItemDefinition (mostly served as datasets)"],
                  ["Claims", "Coverage, claims and lines, remittances, denials", "Claim, Coverage, ClaimResponse"],
-                 ["Procurement", "Suppliers, purchase orders, receipts, stock", "SupplyRequest, SupplyDelivery (planned)"]],
+                 ["Procurement", "Suppliers, purchase orders, receipts, stock", "SupplyRequest, SupplyDelivery (planned)"],
+                 ["Investigations", "Lab and imaging orders, results with reference ranges, reports, copies kept as evidence", "ServiceRequest, Observation, DiagnosticReport, DocumentReference"],
+                 ["Pharmacy", "Medicines and their molecules, prescriptions, dispensing, stock-outs", "Medication, MedicationRequest, MedicationDispense"],
+                 ["Operations", "Assets and medical devices, maintenance, ward beds, staffing, utilities", "Device, Location (no patient data)"]],
                 [0.2, 0.42, 0.38], bold_first=True)]
 story += H2("Quality requirements")
 story += bullets([
@@ -361,7 +367,8 @@ story += bullets([
     "**Open source first:** Apache projects where they are the strongest option, and other open-source tools where clearly better.",
 ])
 
-# 3 Architecture
+# 3 Architecture (on its own page, so the heading, introduction and diagram stay together)
+story += [PageBreak()]
 story += H1("Architecture")
 story += [P("Data enters once through Kafka and is kept in two tiers: the raw lake (Apache Iceberg on object storage) holds "
             "every change, and PostgreSQL holds the curated, tested tables. It reaches people only through the policy-checked "
@@ -418,13 +425,20 @@ purpose = {"core": "Conformed dimensions: patient index, providers, facilities, 
            "clinical_inpatient": "Admissions, diagnoses, vital signs (partitioned by month)",
            "clinical_outpatient": "Visits and diagnoses", "claims": "Coverage, claims, claim lines, remittances",
            "finance": "Invoices, payments, general ledger, budgets", "sales": "Customers, orders, order lines",
-           "procurement": "Purchase orders and lines, goods receipts, stock levels", "mart": "De-identified monthly aggregates for dashboards and KPIs"}
-for sch in ["core", "clinical_inpatient", "clinical_outpatient", "claims", "finance", "sales", "procurement", "mart"]:
+           "procurement": "Purchase orders and lines, goods receipts, stock levels", "mart": "De-identified monthly aggregates for dashboards and KPIs",
+           "diagnostics": "Lab and imaging orders, LOINC test definitions, results, reports, copies of records",
+           "pharmacy": "Medicines with active ingredients and strengths, prescriptions, dispensing",
+           "operations": "Wards and beds, asset register and medical devices, maintenance, staffing, utilities"}
+purpose["clinical_inpatient"] = "Admissions, diagnoses, vital signs (partitioned by month), procedures, theatre bookings, discharge summaries"
+purpose["clinical_outpatient"] = "Visits (with referral and advice), diagnoses, symptoms"
+purpose["claims"] = "Coverage (type, limit, premium), claims and lines, remittances, premium payments, pre-authorisations, benefit balances"
+purpose["finance"] = "Invoices with itemised charges by category, payments, general ledger, budgets"
+for sch in ["core", "clinical_inpatient", "clinical_outpatient", "diagnostics", "pharmacy", "claims", "finance", "sales", "procurement", "operations", "mart"]:
     schema_rows.append([sch, purpose[sch], str(sum(1 for d in dd if d["domain"] == sch))])
 schema_rows += [["governance", "Dataset catalogue, column PII tags, FHIR Consent, research-ID key (owner only)", "4"],
                 ["audit", "AuditEvent (monthly partitions), Provenance, pipeline runs, data-quality results", "4"],
-                ["staging", "Mirror of every source table, written by the Debezium sink", "27"],
-                ["build", "Where dbt builds and tests before publishing", "30"],
+                ["staging", "Mirror of every source table (EHR, billing, ERP, lab system), written by the Debezium sink", "47"],
+                ["build", "Where dbt builds and tests before publishing", "52"],
                 ["history", "Dimension history (dbt snapshots); not exposed to the API", "1"],
                 ["ml", "De-identified, consent-filtered training tables (readmission features, cohort flow); read only by hdw_ml", "2"]]
 story += [table(schema_rows, [0.2, 0.7, 0.1], bold_first=True, right=(2,))]
@@ -434,6 +448,10 @@ story += [table([["Link", "Foreign key", "Question it answers"],
                  ["Claims → Finance", "finance.payment.remittance_id → claims.remittance", "Days from discharge to cash"],
                  ["Clinical → Finance", "finance.invoice.encounter_id → core.encounter", "Revenue per admission or visit"],
                  ["Sales → Finance", "finance.invoice.customer_id → sales.customer", "Revenue by corporate client"],
+                 ["Investigations → Clinical", "diagnostics.service_request.encounter_id → core.encounter", "Which tests each visit or stay needed, and their results"],
+                 ["Pharmacy → Clinical", "pharmacy.medication_request.encounter_id → core.encounter", "What was prescribed for each diagnosis, and whether it was dispensed"],
+                 ["Finance → Clinical", "finance.charge_item.encounter_id → core.encounter", "What a consultation, test, stay or operation cost"],
+                 ["Claims → Clinical", "claims.preauthorization.encounter_id → core.encounter", "Which stays an insurer approved in advance, and for how much"],
                  ["All domains → Core", "patient_id, facility_id, product_id, vendor_id, payer_org", "Consistent people, places and products everywhere"]],
                 [0.18, 0.42, 0.4], bold_first=True)]
 story += H2("Design choices")
@@ -591,6 +609,11 @@ story += [table([["Chart", "Source view", "Measure"],
                  ["Procurement spend by facility", "procurement_monthly", "Stacked monthly bars"],
                  ["Top vendors by spend", "procurement_monthly", "Table, top 10"]],
                 [0.4, 0.25, 0.35], bold_first=True)]
+story += [P("**New mart views from the planning whiteboard,** queryable through the API and ready for Superset charts: "
+            "`cost_by_category_monthly`, `insurance_benefits_yearly`, `preauthorization_quarterly`, `investigations_monthly`, "
+            "`theatre_monthly`, `pharmacy_dispensing_monthly`, `pharmacy_availability_monthly`, `inpatient_bed_occupancy_monthly`, "
+            "`operations_assets`, `operations_staffing_monthly` and `operations_utilities_monthly`. Views over tests and prescriptions "
+            "leave out labelled records (for example HIV viral load and antiretrovirals).")]
 story += [P("**Small-count protection:** in the mart, counts under 5 are hidden. Rates are calculated from the true counts and "
             "hidden when their group is under 5, and dashboards average them weighted by volume. This keeps rates correct: "
             "an earlier version computed rates from already-hidden counts and showed a 1.1% denial rate against a true 9.4%.")]
@@ -744,8 +767,9 @@ story += [table([["Symptom", "Likely cause", "Fix"],
 # 14 Testing
 story += H1("Testing and results")
 story += [table([["Suite", "Tests", "Covers", "Result"],
-                 ["OPA policy tests", "104", "Every role, purpose, scope form, consent, break-glass, labels, masks, malformed input", "All pass"],
-                 ["dbt data tests", "207", "Keys, foreign keys across domains, allowed values, code sets, mart grain", "All pass"],
+                 ["OPA policy tests", "118", "Every role, purpose, scope form, consent, break-glass, labels, masks, malformed input, the new domains", "All pass"],
+                 ["dbt data tests", "319", "Keys, foreign keys across domains, allowed values, code sets, mart grain; every itemised invoice adds up to its total", "All pass"],
+                 ["Whiteboard data, end to end", "5", "Labelled HIV tests and antiretrovirals hidden without the label and shown with it; finance sees charges but not lab rows; claims officers see approvers, finance analysts do not; operations closed to claims officers", "All pass"],
                  ["API unit tests", "8", "Masking, FHIR mapping, de-identification, date search, fail-closed context", "All pass"],
                  ["API integration tests", "16", "All roles end to end, consent and break-glass audit, paging, injection, catalogue, database fail-closed", "All pass"],
                  ["Pipeline change test", "3", "Insert, update and delete in the source reach the lakehouse", "All pass"],
@@ -812,7 +836,9 @@ story += [table([["When", "Stream A: phase 1, platform and data", "Stream B: pha
 story += [P("**Status, 7 November 2026:** every Stream A item is built and tested on the laptop except connecting a real "
             "source (waiting for access) and the security checklist. Stream B weeks 1 and 2 are built and tested on synthetic "
             "data: ML schema, JupyterHub, MLflow, readmission model with accuracy by group and a model card. Next in Stream B: "
-            "the prediction endpoint, FHIR RiskAssessment and the Evidently drift report; then retraining on real data.")]
+            "the prediction endpoint, FHIR RiskAssessment and the Evidently drift report; then retraining on real data. "
+            "**16 November 2026:** the data map from the planning whiteboard is built in four stages: costs and "
+            "insurance, investigations and theatre, pharmacy, and operations.")]
 story += H2("Moved after the pilot to fit 3 weeks")
 story += bullets(["Kubernetes, failover and a second site", "Further sources and Apache NiFi", "Document OCR for scanned paper (Apache Tika and Tesseract)", "OpenBao, OpenSearch and OpenMetadata",
                   "Feast, Spark and KServe (the pilot uses dbt feature tables, pandas and a prediction endpoint in the API)",
@@ -841,7 +867,7 @@ story += [PageBreak()]
 story += H1("Appendix A: Data dictionary")
 story += [P("Generated from the live catalogue. **Bold** columns form the key; tags in brackets are the PII tags that drive "
             "masking. RLS means the table has a row-level security policy for the API's login.")]
-for sch in ["core", "clinical_inpatient", "clinical_outpatient", "claims", "finance", "sales", "procurement", "mart"]:
+for sch in ["core", "clinical_inpatient", "clinical_outpatient", "diagnostics", "pharmacy", "claims", "finance", "sales", "procurement", "operations", "mart"]:
     rows = [["Table", "Columns", "Links to · RLS"]]
     for d in [x for x in dd if x["domain"] == sch]:
         cols = []
@@ -855,16 +881,16 @@ for sch in ["core", "clinical_inpatient", "clinical_outpatient", "claims", "fina
 # Appendix B: role matrix
 story += H1("Appendix B: Role access matrix")
 story += [P("From `policy/hdw/data.json`, the source of truth that ships in the OPA policy bundle. A blank cell means no access.")]
-doms = ["core", "clinical_inpatient", "clinical_outpatient", "claims", "finance", "sales", "procurement", "audit"]
+doms = ["core", "clinical_inpatient", "clinical_outpatient", "diagnostics", "pharmacy", "claims", "finance", "sales", "procurement", "operations", "audit"]
 short = {"core": "core", "clinical_inpatient": "inpt", "clinical_outpatient": "outpt", "claims": "claims", "finance": "fin",
-         "sales": "sales", "procurement": "proc", "audit": "audit"}
+         "sales": "sales", "procurement": "proc", "audit": "audit", "diagnostics": "diag", "pharmacy": "pharm", "operations": "ops"}
 abbr = {"full": "full", "care_team": "care", "own": "own", "consent": "cons", "coded": "coded", "masked": "mask",
         "deidentified": "de-id", "aggregate": "agg", "none": ""}
 mrows = [["Role", "Purposes"] + [short[d] for d in doms]]
 for r, v in roles.items():
     mrows.append([r.replace("_", " "), ", ".join(v["purposes"])] + [abbr.get(v["levels"].get(d, ""), "") for d in doms])
-story += [table(mrows, [0.18, 0.14] + [0.085] * 8, bold_first=True, size=6.5),
-          P("Columns: core, clinical inpatient, clinical outpatient, claims, finance, sales, procurement, audit log. "
+story += [table(mrows, [0.14, 0.12] + [0.74 / len(doms)] * len(doms), bold_first=True, size=6, pad=3, upper=False),
+          P("Columns: core, clinical inpatient, clinical outpatient, diagnostics, pharmacy, claims, finance, sales, procurement, operations, audit log. "
             "Levels: care = care team, cons = consent, mask = masked, de-id = de-identified, agg = aggregate (see section 6).", "small")]
 
 # Appendix C: configuration
@@ -907,8 +933,14 @@ gloss = [("CDC", "Change data capture: reading inserts, updates and deletes from
          ("Calibration", "Whether predicted risks match observed rates, for example 10% predicted means about 10% happen."),
          ("Model card", "A short document stating a model's intended use, data, accuracy by group, limits and approval."),
          ("Point in time", "Using only data that was known at the moment of the prediction, so training matches real use."),
-         ("Stay key", "A keyed hash of an encounter ID, used in the ML zone instead of the real ID.")]
-story += [table([["Term", "Meaning"]] + [list(g) for g in gloss], [0.22, 0.78], bold_first=True)]
+         ("Stay key", "A keyed hash of an encounter ID, used in the ML zone instead of the real ID."),
+         ("LIS", "Laboratory information system: where lab orders, results and reports are recorded."),
+         ("LOINC", "Logical Observation Identifiers Names and Codes: standard codes for lab tests and clinical measurements."),
+         ("ATC code", "Anatomical Therapeutic Chemical code: the WHO classification of medicines by what they act on."),
+         ("INN", "International Nonproprietary Name: the generic name of an active ingredient, such as amoxicillin."),
+         ("Pre-authorisation", "An insurer's approval, before treatment, of what it will pay and for what."),
+         ("Bed occupancy", "Patient-days in a period divided by the bed-days available.")]
+story += [table([["Term", "Meaning"]] + [list(g) for g in gloss], [0.22, 0.78], bold_first=True, size=7.4)]
 story += [Spacer(1, 6), P("The full glossary (about 170 terms) is on the architecture page.", "small")]
 
 doc = Doc(OUT)

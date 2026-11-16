@@ -391,6 +391,36 @@
         "display.on.consent.screen": "true",
         "consent.screen.text": "Read the audit trail (audit endpoint)"
       }
+    },
+    {
+      "name": "hdw/diagnostics.read",
+      "description": "Read /api/v1 datasets in the diagnostics schema",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "Read /api/v1 datasets in the diagnostics schema"
+      }
+    },
+    {
+      "name": "hdw/pharmacy.read",
+      "description": "Read /api/v1 datasets in the pharmacy schema",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "Read /api/v1 datasets in the pharmacy schema"
+      }
+    },
+    {
+      "name": "hdw/operations.read",
+      "description": "Read /api/v1 datasets in the operations schema",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "Read /api/v1 datasets in the operations schema"
+      }
     }
   ],
   "clients": [
@@ -474,6 +504,9 @@
         "hdw/sales.read",
         "hdw/claims.read",
         "hdw/procurement.read",
+        "hdw/diagnostics.read",
+        "hdw/pharmacy.read",
+        "hdw/operations.read",
         "hdw/mart.read",
         "hdw/governance.read",
         "hdw/audit.read"

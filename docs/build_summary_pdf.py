@@ -21,7 +21,7 @@ from reportlab.platypus import (BaseDocTemplate, Frame, HRFlowable, KeepTogether
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "docs" / "Data-Lakehouse-Summary.pdf"
-VERSION, DATE = "1.2", "7 November 2026"
+VERSION, DATE = "1.3", "16 November 2026"
 
 FONTS = pathlib.Path("/usr/share/fonts/truetype/noto")
 pdfmetrics.registerFont(TTFont("Sans", str(FONTS / "NotoSans-Regular.ttf")))
@@ -41,7 +41,7 @@ WIDTH = A4[0] - 2 * MARGIN
 S = {
     "title": ParagraphStyle("title", fontName="Sans-Bold", fontSize=21, leading=25, textColor=INK),
     "subtitle": ParagraphStyle("subtitle", fontName="Sans", fontSize=9.5, leading=13, textColor=MUTED, spaceAfter=6),
-    "h2": ParagraphStyle("h2", fontName="Sans-Bold", fontSize=11, leading=14, textColor=ACCENT, spaceBefore=11, spaceAfter=2, keepWithNext=1),
+    "h2": ParagraphStyle("h2", fontName="Sans-Bold", fontSize=11, leading=14, textColor=ACCENT, spaceBefore=9, spaceAfter=2, keepWithNext=1),
     "lead": ParagraphStyle("lead", fontName="Sans", fontSize=9.6, leading=13.8, textColor=INK, spaceAfter=7),
     "body": ParagraphStyle("body", fontName="Sans", fontSize=8.8, leading=12.4, textColor=INK, spaceBefore=4, spaceAfter=3),
     "bullet": ParagraphStyle("bullet", fontName="Sans", fontSize=8.8, leading=12.2, textColor=INK, leftIndent=10, bulletIndent=1, spaceAfter=2.5),
@@ -127,7 +127,7 @@ def flow_drawing():
     # sources
     box(xs[0], top - h, widths[0], h)
     text(xs[0] + 6, top - 13, "Sources", 8, True)
-    for i, s in enumerate(["EHR", "Billing", "ERP", "Pharmacy", "HIE, files", "Paper scans"]):
+    for i, s in enumerate(["EHR", "Billing", "ERP", "Lab system", "HIE, files", "Paper scans"]):
         text(xs[0] + 6, top - 28 - 12 * i, s, color=MUTED)
     arrow(xs[0] + widths[0], xs[1], top - h / 2)
     # capture: change logs, and OCR for paper
@@ -143,7 +143,7 @@ def flow_drawing():
     text(xs[2] + 6, top - 26, "every change, full history, open format", 7, color=MUTED)
     box(xs[2], top - h, widths[2], 56, fill=TINT)
     text(xs[2] + 6, top - 52, "Curated: PostgreSQL 18", 7.8, True)
-    for i, s in enumerate(["staging, core + 5 domain schemas", "mart (dashboards), ml (de-identified)", "tested, then one-step publish"]):
+    for i, s in enumerate(["staging, core + 8 domain schemas", "mart (dashboards), ml (de-identified)", "tested, then one-step publish"]):
         text(xs[2] + 6, top - 64 - 11 * i, s, 7, color=MUTED)
     arrow(xs[1] + widths[1], xs[2], top - 17)
     arrow(xs[1] + widths[1], xs[2], top - 68)
@@ -202,58 +202,63 @@ def later_page(canv, doc):
 
 
 story = [NextPageTemplate("later"),
-         P("One governed data lakehouse for five domains: clinical (inpatient and outpatient), finance, sales, claims and "
-           "procurement. Every raw change is kept in Apache Iceberg tables on object storage; tested, curated tables are "
-           "published to PostgreSQL. Data arrives from existing systems by change-data-capture (and, planned, OCR for paper), and "
-           "reaches people only through a FHIR R4 API that checks policy on every request, through de-identified dashboards, "
-           "or, for data scientists, through a de-identified ML zone. Everything is open source; no licence fees.", "lead"),
+         P("One governed data lakehouse for clinical care, investigations, pharmacy, finance, sales, claims and insurance, "
+           "procurement and hospital operations. Raw changes are kept in Apache Iceberg on object storage; tested, curated tables "
+           "are published to PostgreSQL. People reach the data only through a FHIR R4 API that checks policy on every request, "
+           "through de-identified dashboards, or through a de-identified ML zone. Everything is open source.", "lead"),
          tiles([("Phase 1: platform", "Built, tested", "Lakehouse, pipeline, policy, API, dashboards, backups, monitoring"),
                 ("Phase 2: ML", "Built, tested", "On synthetic data: training zone, notebooks, model registry, first model"),
-                ("Automated tests", "All pass", "104 policy · 223 data · 24 API · 300 FHIR resources, 0 errors"),
+                ("Automated tests", "All pass", "118 policy · 335 data · 24 API · 300 FHIR resources, 0 errors"),
                 ("Server cost", "$400 per month", "One cloud server runs every service; no licence fees")]),
          *H2("How data flows"),
          flow_drawing(),
-         P("Users reach the API through the Apache APISIX gateway and sign in with Keycloak. Apache Airflow runs the build every "
-           "15 minutes; Prometheus and Grafana watch it, with 13 alerts. **OCR (planned):** Apache Tika with Tesseract reads "
-           "scanned referrals, lab reports, claim forms and invoices; originals stay in the raw lake, unclear pages go to a person "
-           "for review, and extracted text is masked like any free text.", "small"),
-         *H2("Five domains, one database, real links"),
+         P("Users sign in with Keycloak and reach the API through Apache APISIX. Apache Airflow runs the build every 15 minutes, "
+           "watched by Prometheus and Grafana. OCR for scanned paper (Apache Tika with Tesseract) is planned.", "small"),
+         *H2("The domains, in one database, with real links"),
          table([["Domain", "Holds", "Linked to the rest by"],
                 ["Clinical, inpatient", "Admissions, diagnoses, vital signs", "Encounter and patient in `core`"],
                 ["Clinical, outpatient", "Visits, no-shows, diagnoses", "Encounter and patient in `core`"],
-                ["Claims", "Coverage, claims and lines, remittances", "Claim → encounter: which stays were claimed or denied"],
-                ["Finance", "Invoices, payments, ledger, budgets", "Invoice → claim, encounter and customer; payment → remittance"],
+                ["Claims", "Cover, claims, pre-authorisations, benefits", "Claim → encounter: which stays were claimed or denied"],
+                ["Finance", "Invoices, itemised charges, payments", "Invoice → claim, encounter, customer"],
                 ["Sales", "Customers, orders, order lines", "Customer → invoice: revenue by corporate client"],
-                ["Procurement", "Purchase orders, receipts, stock", "Product, vendor and facility in `core`"]],
+                ["Procurement", "Purchase orders, receipts, stock", "Product, vendor and facility in `core`"],
+                ["Investigations", "Lab and imaging orders, results, reports", "Order → encounter: the tests each visit needed"],
+                ["Pharmacy", "Medicines, prescriptions, dispensing", "Prescription → encounter; stock from procurement"],
+                ["Operations", "Assets, devices, beds, staffing, utilities", "Facility in `core`; wards for bed occupancy"]],
                [0.2, 0.36, 0.44]),
-         P("47 foreign keys join the domains, so a stay can be followed from admission to claim to cash.", "small"),
+         P("103 foreign keys join the domains, so a stay can be followed from admission to tests, medicines, claim and cash.", "small"),
          *H2("How access is governed"),
          *bullets([
              "**Every API read is decided twice.** Open Policy Agent checks role, SMART scope, purpose of use, the patient's FHIR "
              "Consent and the record's confidentiality and sensitivity labels; then PostgreSQL row-level security filters every row.",
              "**Fails closed.** If the policy engine or the audit log is unavailable, no data is returned. Every call, including "
              "denials, is written as a FHIR AuditEvent before data leaves.",
-             "**Least data by default.** Columns are masked by access level; dashboards read only de-identified monthly aggregates, "
-             "with counts under 5 hidden; emergency break-glass access is granted, alerted and reviewed.",
+             "**Least data by default.** Columns are masked by access level; dashboards show only de-identified aggregates with "
+             "counts under 5 hidden; emergency access is alerted and reviewed.",
              "**Recoverable.** Changes are archived every 60 seconds and fully backed up nightly; a restore drill rebuilt the database "
              "and matched it to live. Every service restarts by itself after a reboot.",
          ])]
 
-page2 = [*H2("Phase 2: machine learning (new in this version)"),
+page2 = [*H2("Added from the planning whiteboard (new in this version)"),
          *bullets([
-             "**Training data:** `ml.readmission_features`, 908 discharges from 1,614 admissions. De-identified (research IDs, "
-             "month-level dates), consent refusals and sensitive stays left out, every feature as known at discharge. Rebuilt "
-             "after every publish, without ever blocking one.",
-             "**Workbench:** JupyterHub notebooks and MLflow for experiments and the model registry, on their own network. Data "
-             "scientists' login reads only the ML and dashboard tables; Kafka, the API and the sources are unreachable (tested).",
-             "**First model, 30-day readmission risk:** registered with a model card and accuracy by age, sex and facility. On "
-             "the synthetic data it scores AUROC 0.42 (0.5 is chance), as expected, because readmissions there are random. "
-             "It is a candidate only: a named person must approve a version, and versions trained on synthetic data are refused.",
+             "**Costs and insurance:** bills split into 11 cost categories; cover type, limits and premiums; pre-authorisations "
+             "(amount, purpose, approver); benefits used and remaining each year.",
+             "**Investigations and theatre:** a lab system as a new source (LOINC tests, results, reports, copies as evidence); "
+             "operations, theatre bookings, discharge summaries, symptoms and advice.",
+             "**Pharmacy and operations:** medicines and their molecules, prescriptions, dispensing and stock-outs; assets and "
+             "medical devices, maintenance, ward beds, staffing and utilities.",
+         ]),
+         *H2("Phase 2: machine learning"),
+         *bullets([
+             "**Training data and workbench:** 908 de-identified, consent-filtered discharges; JupyterHub and MLflow on their own "
+             "network, unable to reach Kafka, the API or the sources (tested).",
+             "**First model, 30-day readmission risk:** registered with a model card and accuracy by age, sex and facility; AUROC "
+             "0.42 on synthetic data (0.5 is chance), as expected. Not approved: a named person must approve each version.",
          ]),
          *H2("What testing showed"),
          table([["Area", "Result"],
-                ["Policy and access", "104 OPA tests and 24 API tests pass: every role end to end, consent, break-glass, injection, fail-closed"],
-                ["Data quality", "207 curated-layer tests and 16 ML-zone tests gate every publish; one bad row blocks the whole publish"],
+                ["Policy and access", "118 OPA tests and 24 API tests pass: every role end to end, consent, break-glass, injection, fail-closed"],
+                ["Data quality", "319 curated-layer tests and 16 ML-zone tests gate every publish; every itemised invoice adds up to its total"],
                 ["Standards", "300 FHIR R4 resources validated with 0 errors; a deliberately broken resource is rejected"],
                 ["Recovery", "Restore drill matches live; raw archive matches Kafka; full recovery after a real reboot"],
                 ["ML workbench", "Example notebook runs in a live kernel; 5 identifiable schemas refused; 7 internal services unreachable"]],

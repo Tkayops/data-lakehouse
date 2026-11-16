@@ -1,6 +1,6 @@
 # Data Lakehouse
 
-A governed data lakehouse for five domains: clinical (inpatient and outpatient), finance, sales, claims and procurement. Every raw change is kept in Apache Iceberg tables on object storage; tested, curated tables are published to PostgreSQL 18. People reach the data only through a FHIR R4 API that checks policy on every request, through de-identified Superset dashboards, or, for data scientists, through a de-identified ML zone. Everything is open source.
+A governed data lakehouse for clinical care (inpatient and outpatient), investigations (lab and imaging), pharmacy, finance, sales, claims and insurance, procurement, and hospital operations (assets, medical devices, beds, staffing, utilities). Every raw change is kept in Apache Iceberg tables on object storage; tested, curated tables are published to PostgreSQL 18. People reach the data only through a FHIR R4 API that checks policy on every request, through de-identified Superset dashboards, or, for data scientists, through a de-identified ML zone. Everything is open source.
 
 **The repository ships with synthetic demo data only. Never load real patient data into a development setup.**
 
@@ -57,7 +57,7 @@ docker compose --profile core --profile tools run --rm dbt build
 ```
 
 1. `register-connectors.sh` creates the change-data-capture connectors. Debezium copies the demo source into the `staging` schema; give it about a minute.
-2. `dbt build` builds every table, runs the data tests, and publishes all 30 tables in one transaction. It should end with `Publishing 30 tables in one transaction` and `Done. PASS=207 ... ERROR=0`. If it reports `PUBLISH SKIPPED` because staging is still filling, wait a minute and run it again.
+2. `dbt build` builds every table, runs the data tests, and publishes all 52 tables in one transaction. It should end with `Publishing 52 tables in one transaction` and `Done. PASS=390 ... ERROR=0`. If it reports `PUBLISH SKIPPED` because staging is still filling, wait a minute and run it again.
 
 ### 4. Check that it works
 
@@ -136,7 +136,7 @@ Use the same profiles you started with. Every long-running service restarts by i
 | Path | What it is |
 |---|---|
 | `db/migrations/` | Schemas, tables, foreign keys, roles, row-level security, dataset catalogue. Applied by `db/migrate.sh`. |
-| `source-demo/` | A stand-in for your EHR, billing and ERP databases, filled with fictional data. |
+| `source-demo/` | A stand-in for your source systems, filled with fictional data: EHR (`ehr`), billing (`billing`), ERP (`erp`) and a laboratory information system (`lis`). `init/04` to `07` add the data from the planning whiteboard; each is safe to re-run. |
 | `pipeline/connect/` | Debezium source and JDBC sink connectors (source → Kafka → `staging`, audit topic → `audit`). |
 | `pipeline/dbt/` | Build models, 200+ data tests, write-audit-publish, de-identified `mart` views, the `ml` zone, patient history snapshot. |
 | `pipeline/archiver/` | Raw archive: every change event from Kafka into the Apache Iceberg table `raw.cdc_events` on object storage. |
@@ -188,6 +188,13 @@ Phase 2 (ML), built and tested 7 Nov 2026 alongside the 16 services above:
 - **Access:** `hdw_ml` now reads only `ml` and `mart` (it could previously read every identifiable table). Notebooks run on their own network and cannot reach Kafka, the API, OPA, object storage or the sources.
 - **JupyterHub and MLflow:** sign-in, notebooks, experiment tracking and the model registry, checked end to end in a real kernel.
 - **Readmission model:** version 3 registered as `candidate` with a model card and accuracy by age, sex and facility. It is at chance level on the synthetic data, as expected, and not approved.
+
+Whiteboard data, built and tested 16 Nov 2026 (four stages, one commit each):
+- **Costs and insurance:** every patient invoice split into 11 cost categories (consultation, tests, procedures, theatre, stay, attendant, meals, medicines, transport, other); coverage type, limits and premiums; premium payments; pre-authorisations (amount, purpose, decision, approver); yearly benefit balances; facility ownership; referral source and destination.
+- **Investigations and procedures:** a laboratory information system as a new source; new domain `diagnostics` (LOINC-coded orders, results with reference ranges, reports, copies of records kept as evidence); procedures, theatre bookings, discharge summaries, symptoms and advice.
+- **Pharmacy:** new domain `pharmacy` (medicines with active ingredients and strengths, prescriptions, dispensing, stock-outs).
+- **Operations:** new domain `operations` (asset register with medical devices and maintenance, ward beds, staffing, utilities).
+- 52 published tables, 17 marts (dashboard views), 319 data tests, 118 policy tests. HIV, mental-health and substance-use labels apply to the new tests and prescriptions as to every other record.
 
 Not built in the pilot (planned after it): NiFi for sources without change-data-capture, OpenBao, OpenSearch, Kubernetes manifests and failover, Alertmanager routing, and the bulk export endpoint.
 
