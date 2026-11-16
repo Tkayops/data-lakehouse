@@ -1,0 +1,16 @@
+{
+  "connector.class": "io.debezium.connector.jdbc.JdbcSinkConnector",
+  "topics": "hdw.audit.events",
+  "connection.url": "jdbc:postgresql://warehouse:5432/hdw?stringtype=unspecified",
+  "connection.username": "hdw_loader",
+  "connection.password": "${env:HDW_LOADER_PASSWORD}",
+  "insert.mode": "upsert",
+  "primary.key.mode": "record_value",
+  "primary.key.fields": "event_id,recorded_at",
+  "schema.evolution": "none",
+  "collection.name.format": "audit.audit_event",
+  "key.converter": "org.apache.kafka.connect.storage.StringConverter",
+  "value.converter": "org.apache.kafka.connect.json.JsonConverter",
+  "value.converter.schemas.enable": "true",
+  "tasks.max": "1"
+}

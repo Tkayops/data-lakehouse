@@ -1,0 +1,20 @@
+version: 2
+models:
+  - name: inpatient_monthly
+    description: De-identified inpatient activity per facility and month.
+    data_tests: [{unique_combination: {columns: [month, facility_id]}}]
+  - name: outpatient_monthly
+    description: De-identified outpatient activity per facility, department and month.
+    data_tests: [{unique_combination: {columns: [month, facility_id, department]}}]
+  - name: claims_monthly
+    description: Claims volume, denials and money per payer and month.
+    data_tests: [{unique_combination: {columns: [month, payer_org]}}]
+  - name: finance_monthly
+    description: Revenue, expenses, budget and collections per cost centre and month.
+    data_tests: [{unique_combination: {columns: [month, cost_center]}}]
+  - name: sales_monthly
+    description: Fulfilled sales per channel, product category and month.
+    data_tests: [{unique_combination: {columns: [month, channel, product_category]}}]
+  - name: procurement_monthly
+    description: Purchasing spend and lead time per vendor, facility and month.
+    data_tests: [{unique_combination: {columns: [month, vendor_id, facility_id]}}]

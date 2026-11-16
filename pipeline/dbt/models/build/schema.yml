@@ -1,0 +1,635 @@
+version: 2
+# Mirrors the live tables' keys, foreign keys and CHECK constraints, so a publish can never violate them.
+models:
+- name: core__facility
+  columns:
+  - name: facility_id
+    data_tests:
+    - not_null
+    - unique
+- name: core__organization
+  columns:
+  - name: org_id
+    data_tests:
+    - not_null
+    - unique
+  - name: org_type
+    data_tests:
+    - accepted_values:
+        values:
+        - payer
+        - hie
+        - corporate
+        - government
+        - other
+- name: core__vendor
+  columns:
+  - name: vendor_id
+    data_tests:
+    - not_null
+    - unique
+- name: core__product
+  columns:
+  - name: product_id
+    data_tests:
+    - not_null
+    - unique
+  - name: category
+    data_tests:
+    - accepted_values:
+        values:
+        - drug
+        - supply
+        - service
+        - package
+- name: core__provider
+  columns:
+  - name: provider_id
+    data_tests:
+    - not_null
+    - unique
+  - name: facility_id
+    data_tests:
+    - relationships:
+        to: ref('core__facility')
+        field: facility_id
+- name: core__patient
+  columns:
+  - name: patient_id
+    data_tests:
+    - not_null
+    - unique
+  - name: research_id
+    data_tests:
+    - not_null
+    - unique
+  - name: confidentiality
+    data_tests:
+    - not_null
+    - &id001
+      accepted_values:
+        values:
+        - N
+        - R
+        - V
+  - name: sex
+    data_tests:
+    - accepted_values:
+        values:
+        - male
+        - female
+        - other
+        - unknown
+  - name: home_facility_id
+    data_tests:
+    - relationships:
+        to: ref('core__facility')
+        field: facility_id
+- name: core__patient_identifier
+  columns:
+  - name: patient_id
+    data_tests:
+    - not_null
+    - relationships:
+        to: ref('core__patient')
+        field: patient_id
+  data_tests:
+  - unique_combination:
+      columns:
+      - source_system
+      - source_patient_id
+- name: core__encounter
+  columns:
+  - name: encounter_id
+    data_tests:
+    - not_null
+    - unique
+  - name: encounter_class
+    data_tests:
+    - not_null
+    - accepted_values:
+        values:
+        - IMP
+        - AMB
+  - name: patient_id
+    data_tests:
+    - not_null
+    - relationships:
+        to: ref('core__patient')
+        field: patient_id
+  - name: facility_id
+    data_tests:
+    - not_null
+    - relationships:
+        to: ref('core__facility')
+        field: facility_id
+  - name: started_at
+    data_tests:
+    - not_null
+- name: clinical_inpatient__admission
+  columns:
+  - name: encounter_id
+    data_tests:
+    - not_null
+    - unique
+    - relationships:
+        to: ref('core__encounter')
+        field: encounter_id
+  - name: patient_id
+    data_tests:
+    - not_null
+    - relationships:
+        to: ref('core__patient')
+        field: patient_id
+  - name: facility_id
+    data_tests:
+    - not_null
+    - relationships:
+        to: ref('core__facility')
+        field: facility_id
+  - name: attending_provider_id
+    data_tests:
+    - relationships:
+        to: ref('core__provider')
+        field: provider_id
+  - name: admitted_at
+    data_tests:
+    - not_null
+  - name: status
+    data_tests:
+    - not_null
+    - accepted_values:
+        values:
+        - in-progress
+        - finished
+        - cancelled
+  - name: admission_type
+    data_tests:
+    - accepted_values:
+        values:
+        - emergency
+        - elective
+        - maternity
+        - transfer
+  - name: confidentiality
+    data_tests:
+    - *id001
+- name: clinical_inpatient__diagnosis
+  columns:
+  - name: diagnosis_id
+    data_tests:
+    - not_null
+    - unique
+  - name: encounter_id
+    data_tests:
+    - not_null
+    - relationships:
+        to: ref('clinical_inpatient__admission')
+        field: encounter_id
+  - name: icd10_code
+    data_tests:
+    - not_null
+    - relationships:
+        to: ref('core__code_set')
+        field: code
+- name: clinical_inpatient__observation
+  columns:
+  - name: observation_id
+    data_tests:
+    - not_null
+    - unique
+  - name: encounter_id
+    data_tests:
+    - not_null
+    - relationships:
+        to: ref('clinical_inpatient__admission')
+        field: encounter_id
+  - name: observed_at
+    data_tests:
+    - not_null
+  - name: loinc_code
+    data_tests:
+    - not_null
+    - relationships:
+        to: ref('core__code_set')
+        field: code
+- name: clinical_outpatient__visit
+  columns:
+  - name: encounter_id
+    data_tests:
+    - not_null
+    - unique
+    - relationships:
+        to: ref('core__encounter')
+        field: encounter_id
+  - name: patient_id
+    data_tests:
+    - not_null
+    - relationships:
+        to: ref('core__patient')
+        field: patient_id
+  - name: facility_id
+    data_tests:
+    - not_null
+    - relationships:
+        to: ref('core__facility')
+        field: facility_id
+  - name: provider_id
+    data_tests:
+    - relationships:
+        to: ref('core__provider')
+        field: provider_id
+  - name: scheduled_at
+    data_tests:
+    - not_null
+  - name: status
+    data_tests:
+    - not_null
+    - accepted_values:
+        values:
+        - planned
+        - arrived
+        - finished
+        - cancelled
+        - no-show
+  - name: confidentiality
+    data_tests:
+    - *id001
+- name: clinical_outpatient__diagnosis
+  columns:
+  - name: diagnosis_id
+    data_tests:
+    - not_null
+    - unique
+  - name: encounter_id
+    data_tests:
+    - not_null
+    - relationships:
+        to: ref('clinical_outpatient__visit')
+        field: encounter_id
+  - name: icd10_code
+    data_tests:
+    - not_null
+    - relationships:
+        to: ref('core__code_set')
+        field: code
+- name: claims__coverage
+  columns:
+  - name: coverage_id
+    data_tests:
+    - not_null
+    - unique
+  - name: patient_id
+    data_tests:
+    - not_null
+    - relationships:
+        to: ref('core__patient')
+        field: patient_id
+  - name: payer_org
+    data_tests:
+    - not_null
+    - relationships:
+        to: ref('core__organization')
+        field: org_id
+  - name: status
+    data_tests:
+    - accepted_values:
+        values:
+        - active
+        - cancelled
+        - expired
+- name: claims__claim
+  columns:
+  - name: claim_id
+    data_tests:
+    - not_null
+    - unique
+  - name: patient_id
+    data_tests:
+    - not_null
+    - relationships:
+        to: ref('core__patient')
+        field: patient_id
+  - name: coverage_id
+    data_tests:
+    - relationships:
+        to: ref('claims__coverage')
+        field: coverage_id
+  - name: payer_org
+    data_tests:
+    - not_null
+    - relationships:
+        to: ref('core__organization')
+        field: org_id
+  - name: encounter_id
+    data_tests:
+    - relationships:
+        to: ref('core__encounter')
+        field: encounter_id
+  - name: facility_id
+    data_tests:
+    - not_null
+    - relationships:
+        to: ref('core__facility')
+        field: facility_id
+  - name: submitted_at
+    data_tests:
+    - not_null
+  - name: status
+    data_tests:
+    - not_null
+    - accepted_values:
+        values:
+        - submitted
+        - approved
+        - partial
+        - denied
+        - paid
+  - name: total_billed
+    data_tests:
+    - not_null
+- name: claims__claim_line
+  columns:
+  - name: claim_id
+    data_tests:
+    - relationships:
+        to: ref('claims__claim')
+        field: claim_id
+  - name: product_id
+    data_tests:
+    - relationships:
+        to: ref('core__product')
+        field: product_id
+  data_tests:
+  - unique_combination:
+      columns:
+      - claim_id
+      - line_no
+- name: claims__remittance
+  columns:
+  - name: remittance_id
+    data_tests:
+    - not_null
+    - unique
+  - name: claim_id
+    data_tests:
+    - not_null
+    - relationships:
+        to: ref('claims__claim')
+        field: claim_id
+  - name: payer_org
+    data_tests:
+    - relationships:
+        to: ref('core__organization')
+        field: org_id
+- name: sales__customer
+  columns:
+  - name: customer_id
+    data_tests:
+    - not_null
+    - unique
+  - name: customer_type
+    data_tests:
+    - accepted_values:
+        values:
+        - corporate
+        - insurer
+        - retail
+        - government
+  - name: org_id
+    data_tests:
+    - relationships:
+        to: ref('core__organization')
+        field: org_id
+- name: sales__sales_order
+  columns:
+  - name: order_id
+    data_tests:
+    - not_null
+    - unique
+  - name: customer_id
+    data_tests:
+    - not_null
+    - relationships:
+        to: ref('sales__customer')
+        field: customer_id
+  - name: channel
+    data_tests:
+    - accepted_values:
+        values:
+        - direct
+        - online
+        - pharmacy
+        - partner
+  - name: status
+    data_tests:
+    - accepted_values:
+        values:
+        - open
+        - fulfilled
+        - cancelled
+- name: sales__order_line
+  columns:
+  - name: order_id
+    data_tests:
+    - relationships:
+        to: ref('sales__sales_order')
+        field: order_id
+  - name: product_id
+    data_tests:
+    - not_null
+    - relationships:
+        to: ref('core__product')
+        field: product_id
+  data_tests:
+  - unique_combination:
+      columns:
+      - order_id
+      - line_no
+- name: procurement__purchase_order
+  columns:
+  - name: po_id
+    data_tests:
+    - not_null
+    - unique
+  - name: vendor_id
+    data_tests:
+    - not_null
+    - relationships:
+        to: ref('core__vendor')
+        field: vendor_id
+  - name: facility_id
+    data_tests:
+    - not_null
+    - relationships:
+        to: ref('core__facility')
+        field: facility_id
+  - name: status
+    data_tests:
+    - accepted_values:
+        values:
+        - draft
+        - sent
+        - partially_received
+        - received
+        - cancelled
+- name: procurement__po_line
+  columns:
+  - name: po_id
+    data_tests:
+    - relationships:
+        to: ref('procurement__purchase_order')
+        field: po_id
+  - name: product_id
+    data_tests:
+    - relationships:
+        to: ref('core__product')
+        field: product_id
+  data_tests:
+  - unique_combination:
+      columns:
+      - po_id
+      - line_no
+- name: procurement__goods_receipt
+  columns:
+  - name: receipt_id
+    data_tests:
+    - not_null
+    - unique
+  - name: po_id
+    data_tests:
+    - not_null
+    - relationships:
+        to: ref('procurement__purchase_order')
+        field: po_id
+- name: procurement__stock_level
+  columns:
+  - name: facility_id
+    data_tests:
+    - relationships:
+        to: ref('core__facility')
+        field: facility_id
+  - name: product_id
+    data_tests:
+    - relationships:
+        to: ref('core__product')
+        field: product_id
+  data_tests:
+  - unique_combination:
+      columns:
+      - facility_id
+      - product_id
+      - as_of
+- name: finance__invoice
+  columns:
+  - name: invoice_id
+    data_tests:
+    - not_null
+    - unique
+  - name: patient_id
+    data_tests:
+    - relationships:
+        to: ref('core__patient')
+        field: patient_id
+  - name: customer_id
+    data_tests:
+    - relationships:
+        to: ref('sales__customer')
+        field: customer_id
+  - name: encounter_id
+    data_tests:
+    - relationships:
+        to: ref('core__encounter')
+        field: encounter_id
+  - name: claim_id
+    data_tests:
+    - relationships:
+        to: ref('claims__claim')
+        field: claim_id
+  - name: facility_id
+    data_tests:
+    - not_null
+    - relationships:
+        to: ref('core__facility')
+        field: facility_id
+  - name: status
+    data_tests:
+    - accepted_values:
+        values:
+        - draft
+        - issued
+        - paid
+        - partially_paid
+        - void
+  - name: currency
+    data_tests:
+    - not_null
+- name: finance__payment
+  columns:
+  - name: payment_id
+    data_tests:
+    - not_null
+    - unique
+  - name: invoice_id
+    data_tests:
+    - not_null
+    - relationships:
+        to: ref('finance__invoice')
+        field: invoice_id
+  - name: remittance_id
+    data_tests:
+    - relationships:
+        to: ref('claims__remittance')
+        field: remittance_id
+  - name: method
+    data_tests:
+    - accepted_values:
+        values:
+        - cash
+        - mobile_money
+        - card
+        - insurer
+        - bank_transfer
+- name: finance__gl_entry
+  columns:
+  - name: entry_id
+    data_tests:
+    - not_null
+    - unique
+- name: finance__budget
+  columns: []
+  data_tests:
+  - unique_combination:
+      columns:
+      - cost_center
+      - month
+      - account_code
+- name: governance__consent
+  columns:
+  - name: consent_id
+    data_tests:
+    - not_null
+    - unique
+  - name: patient_id
+    data_tests:
+    - not_null
+    - relationships:
+        to: ref('core__patient')
+        field: patient_id
+  - name: status
+    data_tests:
+    - accepted_values:
+        values:
+        - draft
+        - active
+        - inactive
+        - rejected
+  - name: provision_type
+    data_tests:
+    - accepted_values:
+        values:
+        - permit
+        - deny
+  - name: period_start
+    data_tests:
+    - not_null

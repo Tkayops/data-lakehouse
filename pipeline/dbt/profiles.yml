@@ -1,0 +1,14 @@
+hdw:
+  target: dev
+  outputs:
+    dev: &warehouse
+      type: postgres
+      host: "{{ env_var('DBT_HOST', 'warehouse') }}"
+      port: "{{ env_var('DBT_PORT', '5432') | as_number }}"
+      user: "{{ env_var('DBT_USER', 'hdw_dbt') }}"
+      password: "{{ env_var('DBT_PASSWORD') }}"
+      dbname: hdw
+      schema: build
+      role: hdw_owner
+      threads: 4
+    prod: *warehouse

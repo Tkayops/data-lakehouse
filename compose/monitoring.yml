@@ -1,0 +1,133 @@
+# Monitoring profile: Prometheus (metrics + alert rules), Grafana (dashboard "HDW Operations"), and
+# exporters for the warehouse (PostgreSQL) and Kafka. See monitoring/README.md.
+#
+# Included from ../docker-compose.yml with a top-level `include:`. Relative paths resolve against
+# this file's directory (compose/). Everything it watches (warehouse, kafka, api) is in the core
+# profile, and the Kafka Connect sinks are in pipeline, so run with e.g.
+# COMPOSE_PROFILES=core,pipeline,monitoring.
+#
+# No dev defaults for the two secrets: scripts/init-env.sh generates GRAFANA_ADMIN_PASSWORD and
+# HDW_MONITOR_PASSWORD (the warehouse login hdw_monitor; db/migrate.sh sets its password).
+# Host ports bind to ${HDW_BIND_ADDR:-127.0.0.1} so dev services are not exposed on the LAN.
+#
+# The exporters deliberately have no depends_on: they must keep running while the warehouse or
+# Kafka is down, so that pg_up = 0 / up = 0 is reported and the alerts fire.
+
+services:
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    profiles: [monitoring]
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+      - --web.listen-address=:9090
+    volumes:
+      # prometheus.yml and rules/*.rules.yml (the *.rules.test.yml unit tests are not loaded).
+      - ../monitoring/prometheus:/etc/prometheus:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "${HDW_BIND_ADDR:-127.0.0.1}:9090:9090"
+    mem_limit: 512m
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:9090/-/ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    networks: [hdw]
+
+  grafana:
+    image: grafana/grafana:12.1.0
+    profiles: [monitoring]
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      # Applied only when Grafana first creates its database (volume grafana-data). To change it
+      # later: docker compose exec grafana grafana cli admin reset-admin-password '<new>'
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?run scripts/init-env.sh first (GRAFANA_ADMIN_PASSWORD)}
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_USERS_ALLOW_ORG_CREATE: "false"
+      GF_SECURITY_DISABLE_GRAVATAR: "true"
+      # http in dev; set to true behind TLS.
+      GF_SECURITY_COOKIE_SECURE: ${HDW_GRAFANA_COOKIE_SECURE:-false}
+      GF_SERVER_ROOT_URL: ${HDW_GRAFANA_ROOT_URL:-http://localhost:3000}
+      # No outbound calls: no usage reporting, update checks or plugin downloads at start-up.
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_PLUGINS_PUBLIC_KEY_RETRIEVAL_DISABLED: "true"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/hdw/hdw-operations.json
+    volumes:
+      - ../monitoring/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+      - ../monitoring/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ../monitoring/grafana/dashboards:/etc/grafana/dashboards/hdw:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "${HDW_BIND_ADDR:-127.0.0.1}:3000:3000"
+    mem_limit: 512m
+    depends_on:
+      prometheus:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:3000/api/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+    networks: [hdw]
+
+  postgres-exporter:
+    image: prometheuscommunity/postgres-exporter:v0.17.1
+    profiles: [monitoring]
+    restart: unless-stopped
+    command:
+      # Custom SQL metrics (hdw_*). See monitoring/postgres-exporter/queries.yaml.
+      - --extend.query-path=/etc/postgres-exporter/queries.yaml
+      - --log.level=warn
+    environment:
+      # User and password are passed separately so the exporter URL-encodes the password itself.
+      DATA_SOURCE_URI: warehouse:5432/hdw?sslmode=disable
+      DATA_SOURCE_USER: hdw_monitor
+      DATA_SOURCE_PASS: ${HDW_MONITOR_PASSWORD:?run scripts/init-env.sh first (HDW_MONITOR_PASSWORD)}
+    volumes:
+      - ../monitoring/postgres-exporter/queries.yaml:/etc/postgres-exporter/queries.yaml:ro
+    mem_limit: 64m
+    healthcheck:
+      # The landing page, not /metrics: a healthcheck must not run the warehouse queries.
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:9187/"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+    networks: [hdw]
+
+  kafka-exporter:
+    image: danielqsj/kafka-exporter:v1.9.0
+    profiles: [monitoring]
+    # Exits when Kafka is unreachable at start-up; the restart policy brings it back once Kafka is up.
+    restart: unless-stopped
+    command:
+      - --kafka.server=kafka:9092
+      - --kafka.version=4.0.0
+      # Consumer groups of the Debezium JDBC sinks (Kafka Connect names them connect-<connector>).
+      - --group.filter=^connect-sink-(staging|audit)$$
+      - --log.level=warn
+    mem_limit: 64m
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:9308/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+    networks: [hdw]
+
+volumes:
+  prometheus-data:
+  grafana-data:
+
+networks:
+  hdw:
+    name: hdw

@@ -1,0 +1,17 @@
+# One image for JupyterHub, every user's notebook server and the training jobs, so a notebook and a
+# scheduled job run the same libraries. Versions pinned; JupyterHub matches the base image.
+jupyterhub==5.4.6
+oauthenticator==17.4.0
+jupyterhub-idle-culler==2.0.0
+jupyterlab==4.6.4
+ipykernel==7.4.0
+numpy==2.5.4
+pandas==3.1.0
+pyarrow==26.0.0
+scikit-learn==1.9.1
+matplotlib==3.11.2
+psycopg[binary]==3.3.6
+sqlalchemy==2.1.6
+mlflow-skinny==3.17.2
+# MLflow saves scikit-learn models with skops: loading one cannot run arbitrary code, unlike pickle.
+skops==0.16.0

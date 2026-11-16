@@ -1,0 +1,8 @@
+version: 2
+# Live, published tables the ML zone is derived from. The ML zone is built in its own run (selector `ml`),
+# after the warehouse run has published, so it always reads the latest published data.
+sources:
+  - {name: ml_core, schema: core, tables: [{name: patient}]}
+  - {name: ml_inpatient, schema: clinical_inpatient, tables: [{name: admission}, {name: diagnosis}, {name: observation}]}
+  - {name: ml_outpatient, schema: clinical_outpatient, tables: [{name: visit}]}
+  - {name: ml_governance, schema: governance, tables: [{name: consent}]}

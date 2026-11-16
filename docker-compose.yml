@@ -1,0 +1,284 @@
+# Health Data Warehouse — local development stack.
+#   scripts/init-env.sh                                   # once: generates .env with random secrets
+#   docker compose --profile core --profile pipeline up -d
+# Profiles: core (warehouse, API, policy, cache, Kafka), pipeline (demo source, Debezium, raw archive),
+# identity (Keycloak, APISIX), orchestration (Airflow), bi (Superset), ml (MLflow, JupyterHub). See docs/CONTRACT.md.
+name: hdw
+
+include:
+  - compose/identity.yml       # meta-db, Keycloak, APISIX
+  - compose/orchestration.yml  # Airflow
+  - compose/bi.yml             # Superset
+  - compose/monitoring.yml     # Prometheus, Grafana, exporters
+  - compose/ml.yml             # MLflow, JupyterHub, training job (phase 2)
+
+x-pg-health: &pg-health
+  interval: 5s
+  timeout: 3s
+  retries: 30
+
+services:
+  warehouse:
+    build: ./db
+    image: hdw/postgres:18.6-barman
+    profiles: [core]
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: hdw
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${WAREHOUSE_SUPERUSER_PASSWORD:?run scripts/init-env.sh first}
+      # Continuous WAL archiving to object storage (Barman Cloud, as CloudNativePG does in production).
+      AWS_ACCESS_KEY_ID: ${HDW_S3_ACCESS_KEY:?}
+      AWS_SECRET_ACCESS_KEY: ${HDW_S3_SECRET_KEY:?}
+      AWS_DEFAULT_REGION: us-east-1
+    command: >-
+      postgres -c shared_preload_libraries=pg_stat_statements -c shared_buffers=256MB -c work_mem=16MB
+               -c max_connections=80 -c log_min_duration_statement=1000 -c jit=off
+               -c archive_mode=on -c archive_timeout=60
+               -c 'archive_command=barman-cloud-wal-archive --endpoint-url http://objectstore:8333 --gzip s3://hdw-backups/warehouse warehouse %p'
+    ports: ["127.0.0.1:5433:5432"]
+    volumes: [warehouse-data:/var/lib/postgresql]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U postgres -d hdw"], <<: *pg-health }
+    networks: [hdw, hdw-ml]   # hdw-ml: notebooks and training jobs, as hdw_ml
+
+  migrate:
+    image: postgres:18.6
+    profiles: [core]
+    depends_on: { warehouse: { condition: service_healthy } }
+    entrypoint: ["/bin/sh", "/db/migrate.sh"]
+    environment:
+      PGHOST: warehouse
+      PGUSER: postgres
+      PGDATABASE: hdw
+      PGPASSWORD: ${WAREHOUSE_SUPERUSER_PASSWORD}
+      HDW_LOADER_PASSWORD: ${HDW_LOADER_PASSWORD}
+      HDW_API_PASSWORD: ${HDW_API_PASSWORD}
+      HDW_BI_PASSWORD: ${HDW_BI_PASSWORD}
+      HDW_ML_PASSWORD: ${HDW_ML_PASSWORD}
+      HDW_AUDITOR_PASSWORD: ${HDW_AUDITOR_PASSWORD}
+      HDW_MONITOR_PASSWORD: ${HDW_MONITOR_PASSWORD}
+      HDW_ARCHIVER_PASSWORD: ${HDW_ARCHIVER_PASSWORD}
+      HDW_DBT_PASSWORD: ${HDW_DBT_PASSWORD}
+      HDW_RESEARCH_KEY: ${HDW_RESEARCH_KEY}
+    volumes: ["./db:/db:ro"]
+    restart: "no"
+    networks: [hdw]
+
+  objectstore:
+    # S3-compatible object storage for backups and the raw archive. Production: Ceph or cloud storage with object lock.
+    image: chrislusf/seaweedfs:3.97
+    profiles: [core]
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        printf '{"identities":[{"name":"hdw","credentials":[{"accessKey":"%s","secretKey":"%s"}],"actions":["Admin","Read","Write","List","Tagging"]},{"name":"mlflow","credentials":[{"accessKey":"%s","secretKey":"%s"}],"actions":["Read:hdw-mlflow","Write:hdw-mlflow","List:hdw-mlflow","Tagging:hdw-mlflow"]}]}' "$$HDW_S3_ACCESS_KEY" "$$HDW_S3_SECRET_KEY" "$$HDW_S3_MLFLOW_ACCESS_KEY" "$$HDW_S3_MLFLOW_SECRET_KEY" > /tmp/s3.json
+        exec weed server -dir=/data -ip=objectstore -ip.bind=0.0.0.0 -s3 -s3.port=8333 -s3.config=/tmp/s3.json -filer.encryptVolumeData -volume.max=0 -master.volumeSizeLimitMB=256
+    environment:
+      HDW_S3_ACCESS_KEY: ${HDW_S3_ACCESS_KEY:?}
+      HDW_S3_SECRET_KEY: ${HDW_S3_SECRET_KEY:?}
+      # MLflow's own key: read and write on bucket hdw-mlflow only.
+      HDW_S3_MLFLOW_ACCESS_KEY: ${HDW_S3_MLFLOW_ACCESS_KEY:?}
+      HDW_S3_MLFLOW_SECRET_KEY: ${HDW_S3_MLFLOW_SECRET_KEY:?}
+    volumes: [objectstore-data:/data]
+    ports: ["127.0.0.1:8333:8333"]
+    healthcheck: { test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9333/cluster/status"], interval: 10s, timeout: 5s, retries: 30 }
+    networks: [hdw]
+
+  backup:
+    # Full base backup at start and every 24 hours; prunes outside the retention window; records each run.
+    image: hdw/postgres:18.6-barman
+    profiles: [core]
+    depends_on:
+      warehouse: { condition: service_healthy }
+      objectstore: { condition: service_healthy }
+    user: postgres
+    entrypoint: ["python3", "/opt/hdw-backup/backup.py"]
+    environment: &backup-env
+      HDW_S3_ENDPOINT: http://objectstore:8333
+      AWS_ACCESS_KEY_ID: ${HDW_S3_ACCESS_KEY}
+      AWS_SECRET_ACCESS_KEY: ${HDW_S3_SECRET_KEY}
+      AWS_DEFAULT_REGION: us-east-1
+      PGPASSWORD: ${WAREHOUSE_SUPERUSER_PASSWORD}
+      BACKUP_INTERVAL_HOURS: "24"
+    volumes: ["warehouse-data:/var/lib/postgresql:ro"]
+    restart: unless-stopped
+    networks: [hdw]
+
+  restore-drill:
+    # On demand: docker compose --profile core --profile tools run --rm restore-drill
+    image: hdw/postgres:18.6-barman
+    profiles: [tools]
+    user: postgres
+    entrypoint: ["/opt/hdw-backup/restore_drill.sh"]
+    environment: *backup-env
+    restart: "no"
+    networks: [hdw]
+
+  valkey:
+    image: valkey/valkey:9.0
+    profiles: [core]
+    restart: unless-stopped
+    command: ["valkey-server", "--save", "", "--appendonly", "no", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru"]
+    healthcheck: { test: ["CMD", "valkey-cli", "ping"], interval: 5s, timeout: 3s, retries: 20 }
+    networks: [hdw]
+
+  opa:
+    image: openpolicyagent/opa:1.22.2
+    profiles: [core]
+    restart: unless-stopped
+    # In production OPA runs as a sidecar in each API pod; here it is a shared container.
+    command: ["run", "--server", "--addr=0.0.0.0:8181", "--ignore=*_test.rego", "--log-level=error", "/policy"]
+    volumes: ["./policy:/policy:ro"]
+    ports: ["127.0.0.1:8181:8181"]
+    networks: [hdw]
+
+  kafka:
+    image: apache/kafka:4.3.2
+    profiles: [core]
+    restart: unless-stopped
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_LOG_RETENTION_HOURS: 168        # 7-day replay window
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_HEAP_OPTS: "-Xms256m -Xmx512m"
+      # Production: 3 brokers, replication factor 3, min.insync.replicas 2.
+    volumes: [kafka-data:/var/lib/kafka/data]
+    healthcheck: { test: ["CMD", "bash", "-c", "echo > /dev/tcp/127.0.0.1/9092"], interval: 5s, timeout: 3s, retries: 30 }
+    networks: [hdw]
+
+  api:
+    build: { context: ./api, args: { DEV: "true" } }
+    profiles: [core]
+    restart: unless-stopped
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      valkey: { condition: service_healthy }
+      kafka: { condition: service_healthy }
+      opa: { condition: service_started }
+    environment:
+      DB_DSN: postgresql://hdw_api:${HDW_API_PASSWORD}@warehouse:5432/hdw
+      OPA_URL: http://opa:8181/v1/data/hdw/authz/decision
+      VALKEY_URL: redis://valkey:6379/0
+      KAFKA_BOOTSTRAP: kafka:9092
+      AUTH_MODE: ${HDW_AUTH_MODE:-dev}          # oidc = Keycloak tokens only (production)
+      DEV_JWT_SECRET: ${DEV_JWT_SECRET}
+      OIDC_ISSUER: ${HDW_KEYCLOAK_PUBLIC_URL:-http://localhost:8080}/realms/hdw
+      OIDC_JWKS_URL: http://keycloak:8080/realms/hdw/protocol/openid-connect/certs
+    ports: ["127.0.0.1:8000:8000"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    networks: [hdw]
+
+  source-ehr:
+    image: postgres:18.6
+    profiles: [pipeline]
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: source
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${SOURCE_SUPERUSER_PASSWORD:?run scripts/init-env.sh first}
+      DEBEZIUM_PASSWORD: ${DEBEZIUM_PASSWORD}
+    command: ["postgres", "-c", "wal_level=logical", "-c", "max_replication_slots=4", "-c", "max_wal_senders=4", "-c", "shared_buffers=64MB"]
+    ports: ["127.0.0.1:5434:5432"]
+    volumes:
+      - ./source-demo/init:/docker-entrypoint-initdb.d:ro
+      - source-data:/var/lib/postgresql
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U postgres -d source"], <<: *pg-health }
+    networks: [hdw]
+
+  connect:
+    image: quay.io/debezium/connect:3.7.0.Final
+    profiles: [pipeline]
+    restart: unless-stopped
+    depends_on:
+      kafka: { condition: service_healthy }
+      source-ehr: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+    environment:
+      BOOTSTRAP_SERVERS: kafka:9092
+      GROUP_ID: hdw-connect
+      CONFIG_STORAGE_TOPIC: _connect_configs
+      OFFSET_STORAGE_TOPIC: _connect_offsets
+      STATUS_STORAGE_TOPIC: _connect_status
+      CONFIG_STORAGE_REPLICATION_FACTOR: 1
+      OFFSET_STORAGE_REPLICATION_FACTOR: 1
+      STATUS_STORAGE_REPLICATION_FACTOR: 1
+      HEAP_OPTS: "-Xms256m -Xmx768m"
+      # Connector configs reference ${env:...} so passwords are never stored in Kafka.
+      CONNECT_CONFIG_PROVIDERS: env
+      CONNECT_CONFIG_PROVIDERS_ENV_CLASS: org.apache.kafka.common.config.provider.EnvVarConfigProvider
+      DEBEZIUM_PASSWORD: ${DEBEZIUM_PASSWORD}
+      HDW_LOADER_PASSWORD: ${HDW_LOADER_PASSWORD}
+    ports: ["127.0.0.1:8083:8083"]
+    healthcheck: { test: ["CMD", "curl", "-fs", "http://127.0.0.1:8083/"], interval: 10s, timeout: 5s, retries: 30 }
+    networks: [hdw]
+
+  archiver:
+    # Raw archive: every change event from Kafka, kept permanently in an Apache Iceberg table on object storage.
+    build: ./pipeline/archiver
+    profiles: [pipeline]
+    depends_on:
+      kafka: { condition: service_healthy }
+      objectstore: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+    environment:
+      KAFKA_BOOTSTRAP: kafka:9092
+      ICEBERG_CATALOG_URI: postgresql+psycopg2://hdw_archiver:${HDW_ARCHIVER_PASSWORD}@warehouse:5432/hdw
+      HDW_S3_ENDPOINT: http://objectstore:8333
+      AWS_ACCESS_KEY_ID: ${HDW_S3_ACCESS_KEY}
+      AWS_SECRET_ACCESS_KEY: ${HDW_S3_SECRET_KEY}
+      AWS_DEFAULT_REGION: us-east-1
+    restart: unless-stopped
+    networks: [hdw]
+
+  fhir-validate:
+    # On demand and in CI: docker compose --profile core --profile tools run --rm fhir-validate
+    build: ./pipeline/fhir-validation
+    image: hdw/fhir-validate:7.0.2
+    profiles: [tools]
+    environment:
+      EXPORT_DSN: postgresql://hdw_dbt:${HDW_DBT_PASSWORD}@warehouse:5432/hdw
+      SAMPLES_PER_TYPE: "25"
+    volumes: ["./api/app:/srv/app:ro"]
+    restart: "no"
+    networks: [hdw]
+
+  dbt:
+    # On demand only (`docker compose --profile core --profile tools run --rm dbt build`); Airflow runs it on a schedule.
+    build: ./pipeline/dbt
+    profiles: [tools]
+    depends_on: { migrate: { condition: service_completed_successfully } }
+    command: ["build", "--target", "dev"]
+    environment:
+      DBT_HOST: warehouse
+      DBT_USER: hdw_dbt
+      DBT_PASSWORD: ${HDW_DBT_PASSWORD}
+    volumes: ["./pipeline/dbt:/dbt"]
+    restart: "no"
+    networks: [hdw]
+
+networks:
+  hdw:
+    name: hdw
+  hdw-ml:
+    name: hdw-ml
+
+volumes:
+  objectstore-data:
+  warehouse-data:
+  source-data:
+  kafka-data:

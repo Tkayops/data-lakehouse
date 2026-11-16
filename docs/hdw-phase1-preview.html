@@ -1,0 +1,207 @@
+<title>HDW Phase 1 Preview</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: a single reading column of evidence blocks, each a live output from the running system. */
+:root {
+  --bg: #F3F6F5; --surface: #FFFFFF; --tint: #E8EEEC; --ink: #13201E; --muted: #55665F; --line: #D2DBD8;
+  --accent: #0C6670; --accent-soft: #DCEDEE;
+  --ok: #276F45; --ok-soft: #DCEFE3; --no: #A3261F; --no-soft: #F8E0DD; --warn: #7F5C0C; --warn-soft: #F6EBCD;
+  --s1: #2a78d6; --s2: #eb6834; --grid: #E3E9E7;
+  --f-display: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --f-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0E1615; --surface: #15201E; --tint: #1C2927; --ink: #E2ECE9; --muted: #93A7A1; --line: #2A3B38;
+    --accent: #5BBCC5; --accent-soft: #143234; --ok: #74C795; --ok-soft: #15301F; --no: #F08B81; --no-soft: #3B1A17;
+    --warn: #E3BE5A; --warn-soft: #33290E; --s1: #3987e5; --s2: #d95926; --grid: #22312E; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0E1615; --surface: #15201E; --tint: #1C2927; --ink: #E2ECE9; --muted: #93A7A1; --line: #2A3B38;
+  --accent: #5BBCC5; --accent-soft: #143234; --ok: #74C795; --ok-soft: #15301F; --no: #F08B81; --no-soft: #3B1A17;
+  --warn: #E3BE5A; --warn-soft: #33290E; --s1: #3987e5; --s2: #d95926; --grid: #22312E; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font-family: var(--f-body); font-size: 16px; line-height: 1.55; }
+.wrap { max-width: 1060px; margin: 0 auto; padding-inline: clamp(16px, 4vw, 40px); padding-block: 36px 80px; }
+.eyebrow { font-family: var(--f-mono); font-size: .72rem; letter-spacing: .11em; text-transform: uppercase; color: var(--muted); margin: 0; }
+h1 { font-family: var(--f-display); font-weight: 700; font-size: clamp(1.9rem, 4.2vw, 2.7rem); line-height: 1.08; margin: 8px 0 12px; text-wrap: balance; }
+h2 { font-family: var(--f-display); font-weight: 650; font-size: 1.45rem; margin: 0 0 6px; text-wrap: balance; }
+h3 { font-family: var(--f-display); font-weight: 600; font-size: 1.02rem; margin: 0 0 4px; }
+p { max-width: 70ch; margin: 0 0 10px; }
+.lede { font-size: 1.08rem; max-width: 66ch; }
+.muted { color: var(--muted); } .small { font-size: .86rem; }
+.mono { font-family: var(--f-mono); font-size: .86em; }
+section { padding-block: 36px 6px; border-top: 1px solid var(--line); margin-top: 32px; }
+.stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 22px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.stats > div { padding: 14px 18px; border-left: 1px solid var(--line); min-width: 0; }
+.stats > div:first-child { border-left: 0; }
+.stats .v { font-family: var(--f-display); font-weight: 700; font-size: 1.6rem; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.stats .s { font-size: .8rem; color: var(--muted); }
+@media (max-width: 720px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .stats > div:nth-child(3) { border-left: 0; } .stats > div:nth-child(n+3) { border-top: 1px solid var(--line); } }
+.tbl { overflow-x: auto; margin-top: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: .88rem; }
+th, td { padding: 9px 12px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+thead th { background: var(--tint); font-weight: 600; }
+tbody th { font-weight: 600; white-space: nowrap; color: var(--muted); }
+tr:last-child td, tr:last-child th { border-bottom: 0; }
+.roles table { min-width: 860px; }
+.roles thead th { min-width: 120px; }
+.rname { display: block; } .pcode { display: block; font-family: var(--f-mono); font-size: .72rem; color: var(--muted); font-weight: 500; }
+td.na { color: var(--muted); }
+.chip { display: inline-block; font-family: var(--f-mono); font-size: .68rem; padding: 1px 7px; border-radius: 999px; white-space: nowrap; }
+.chip.hid { background: var(--tint); color: var(--muted); }
+.chip.gen { background: var(--accent-soft); color: var(--accent); }
+.chip.alert { background: var(--warn-soft); color: var(--warn); }
+.pill { display: inline-block; font-family: var(--f-mono); font-size: .7rem; font-weight: 600; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.pill.ok { background: var(--ok-soft); color: var(--ok); } .pill.no { background: var(--no-soft); color: var(--no); }
+.notes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 28px; margin-top: 14px; }
+.notes > div { min-width: 0; border-left: 3px solid var(--no); padding-left: 12px; }
+@media (max-width: 720px) { .notes { grid-template-columns: minmax(0, 1fr); } }
+ol.steps { list-style: none; padding: 0; margin: 14px 0 0; counter-reset: n; display: grid; gap: 0; }
+ol.steps li { counter-increment: n; display: grid; grid-template-columns: 2.2rem 5.5rem minmax(0, 1fr); gap: 10px; padding: 11px 0; border-bottom: 1px solid var(--line); align-items: baseline; }
+ol.steps li::before { content: counter(n); font-family: var(--f-mono); font-weight: 600; color: var(--accent); }
+ol.steps li > div { min-width: 0; }
+.charts { display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; margin-top: 16px; }
+figure { margin: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px 16px 8px; min-width: 0; }
+figure svg { display: block; width: 100%; height: auto; }
+figcaption { font-size: .82rem; color: var(--muted); margin-top: 4px; }
+.legend { display: flex; gap: 16px; font-size: .82rem; color: var(--muted); margin: 2px 0 6px; }
+.legend i { display: inline-block; width: 12px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 6px; }
+.grid { stroke: var(--grid); stroke-width: 1; }
+.tick { fill: var(--muted); font: 400 11px var(--f-body); font-variant-numeric: tabular-nums; }
+.bar.s1 { fill: var(--s1); } .line { fill: none; stroke-width: 2; } .line.s1 { stroke: var(--s1); } .line.s2 { stroke: var(--s2); }
+.dot { stroke: var(--surface); stroke-width: 2; } .dot.s1 { fill: var(--s1); } .dot.s2 { fill: var(--s2); }
+.dlabel { fill: var(--ink); font: 500 11.5px var(--f-body); }
+[data-tip] { cursor: default; } .bar:hover, .dot:hover { opacity: .8; }
+#tip { position: fixed; pointer-events: none; background: var(--ink); color: var(--bg); font-size: .8rem; padding: 5px 9px; border-radius: 6px; white-space: nowrap; z-index: 10; }
+.checks td:first-child { font-weight: 600; white-space: nowrap; }
+.links { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px 24px; margin-top: 14px; }
+.links > div { min-width: 0; border-top: 1px solid var(--line); padding-top: 8px; }
+.links .mono { word-break: break-all; }
+footer { margin-top: 48px; padding-top: 14px; border-top: 1px solid var(--line); font-size: .8rem; color: var(--muted); }
+</style>
+
+<div class="wrap">
+<header>
+  <p class="eyebrow">Health Data Warehouse · Phase 1 preview · 7 November 2026</p>
+  <h1>What phase 1 does, shown with live output</h1>
+  <p class="lede">Every table, number and chart below was captured from the running system a few minutes ago: real API responses, real query results, real test runs. The patients, payers and figures are synthetic, so this page is safe to share.</p>
+  <div class="stats">
+    <div><div class="v">104 · 207 · 24</div><div class="s">policy, data and API tests, all passing</div></div>
+    <div><div class="v">0 errors</div><div class="s">across 300 resources checked by the HL7 FHIR validator</div></div>
+    <div><div class="v">32 ms</div><div class="s">typical response in this capture (first, cold call 694 ms)</div></div>
+    <div><div class="v">16 services</div><div class="s">running together on a 7 GB laptop in about 2.5 GB</div></div>
+  </div>
+</header>
+
+<section>
+  <h2>One patient, six roles</h2>
+  <p>The same request, <span class="mono">GET /fhir/Patient/{id}</span>, sent by six roles. The policy layer decides what each one sees; nothing on this page was filtered by hand.</p>
+  <div class="tbl roles">
+    <table>
+      <thead><tr><th>Field</th><th><span class='rname'>Clinician</span><span class='pcode'>TREAT</span></th><th><span class='rname'>Claims officer</span><span class='pcode'>HPAYMT</span></th><th><span class='rname'>Partner HIE</span><span class='pcode'>TREAT</span></th><th><span class='rname'>Finance analyst</span><span class='pcode'>HOPERAT</span></th><th><span class='rname'>Data scientist</span><span class='pcode'>HRESCH</span></th><th><span class='rname'>Sales analyst</span><span class='pcode'>HOPERAT</span></th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Result</th><td><span class='pill ok'>200 allowed</span></td><td><span class='pill ok'>200 allowed</span></td><td><span class='pill ok'>200 allowed</span></td><td><span class='pill ok'>200 allowed</span></td><td><span class='pill ok'>200 allowed</span></td><td><span class='pill no'>403 refused</span></td></tr>
+        <tr><th scope="row">Access level</th><td>care team</td><td>full</td><td>consent</td><td>masked</td><td>de-identified</td><td>none</td></tr>
+        <tr><th scope='row'>Patient ID</th><td><span class='mono'>P011d335f8e8b</span></td><td><span class='mono'>P011d335f8e8b</span></td><td><span class='mono'>P011d335f8e8b</span></td><td><span class='mono'>P011d335f8e8b</span></td><td><span class='mono'>Rfaf8d30f6…</span> <span class='chip gen'>research ID</span></td><td class='na'>—</td></tr><tr><th scope='row'>Name</th><td><span class=''>Esther Lopez</span></td><td><span class=''>Esther Lopez</span></td><td><span class=''>Esther Lopez</span></td><td><span class='chip hid'>hidden</span></td><td><span class='chip hid'>hidden</span></td><td class='na'>—</td></tr><tr><th scope='row'>National ID</th><td><span class='mono'>20974381</span></td><td><span class='mono'>20974381</span></td><td><span class='mono'>20974381</span></td><td><span class='chip hid'>hidden</span></td><td><span class='chip hid'>hidden</span></td><td class='na'>—</td></tr><tr><th scope='row'>Phone</th><td><span class='mono'>+000 555 0319</span></td><td><span class='mono'>+000 555 0319</span></td><td><span class='mono'>+000 555 0319</span></td><td><span class='chip hid'>hidden</span></td><td><span class='chip hid'>hidden</span></td><td class='na'>—</td></tr><tr><th scope='row'>Email</th><td><span class=''>esther.lopez319@example.org</span></td><td><span class=''>esther.lopez319@example.org</span></td><td><span class=''>esther.lopez319@example.org</span></td><td><span class='chip hid'>hidden</span></td><td><span class='chip hid'>hidden</span></td><td class='na'>—</td></tr><tr><th scope='row'>Address</th><td><span class=''>319 Example Road, Northtown</span></td><td><span class=''>319 Example Road, Northtown</span></td><td><span class=''>319 Example Road, Northtown</span></td><td><span class='chip hid'>hidden</span></td><td><span class='chip hid'>hidden</span></td><td class='na'>—</td></tr><tr><th scope='row'>Birth date</th><td><span class=''>1944-02-15</span></td><td><span class=''>1944-02-15</span></td><td><span class=''>1944-02-15</span></td><td><span class='mono'>1944</span> <span class='chip gen'>year only</span></td><td><span class='mono'>1944</span> <span class='chip gen'>year only</span></td><td class='na'>—</td></tr><tr><th scope='row'>Sex</th><td><span class=''>male</span></td><td><span class=''>male</span></td><td><span class=''>male</span></td><td><span class=''>male</span></td><td><span class=''>male</span></td><td class='na'>—</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="notes">
+    <div><h3>Sales analyst: refused</h3><p class="small">“no access: no role of the subject grants access to domain core for purpose HOPERAT”</p></div>
+    <div><h3>Clinician declaring a billing purpose: refused</h3><p class="small">“purpose not permitted: none of the subject&#x27;s roles (clinician) allows purpose HPAYMT”</p></div>
+  </div>
+  <p class="small muted" style="margin-top:12px">The partner sees this patient only because the patient has an active consent permitting that exchange. The data scientist gets a research ID instead of the patient ID, and can't look patients up by ID.</p>
+</section>
+
+<section>
+  <h2>Emergency override, granted and audited</h2>
+  <p>This patient has refused all data sharing. A clinician at the same hospital tries three times.</p>
+  <ol class="steps">
+    <li><span class="pill no">404</span><div><b>Read an admission for treatment (TREAT).</b> Row-level security hides the record, so it looks like it doesn't exist.</div></li>
+    <li><span class="pill no">403</span><div><b>Search that patient's encounters for treatment.</b> The policy engine refuses and says why: “consent denied: an active deny consent for patient Pc5451e451b8f covers purpose TREAT”</div></li>
+    <li><span class="pill ok">200</span><div><b>Same read, declared as an emergency (ETREAT).</b> Access is granted, and the audit record is flagged for compliance review.</div></li>
+  </ol>
+  <h3 style="margin-top:20px">The audit trail for that patient, as the auditor sees it</h3>
+  <div class="tbl">
+    <table>
+      <thead><tr><th>Time (UTC)</th><th>Who</th><th>Purpose</th><th>Request</th><th>Outcome</th><th>Alert</th></tr></thead>
+      <tbody><tr><td class='mono'>09:26:55</td><td class='mono'>dev-clinician</td><td class='mono'>ETREAT</td><td class='mono'>/fhir/Encounter/ehr.ADM001085</td><td><span class='pill ok'>success</span></td><td><span class='chip alert'>break-glass</span></td></tr><tr><td class='mono'>09:26:55</td><td class='mono'>dev-clinician</td><td class='mono'>TREAT</td><td class='mono'>/fhir/Encounter</td><td><span class='pill no'>denied</span></td><td>—</td></tr><tr><td class='mono'>08:50:11</td><td class='mono'>dev-clinician</td><td class='mono'>ETREAT</td><td class='mono'>/fhir/Encounter/ehr.ADM001085</td><td><span class='pill ok'>success</span></td><td><span class='chip alert'>break-glass</span></td></tr><tr><td class='mono'>08:50:11</td><td class='mono'>dev-clinician</td><td class='mono'>TREAT</td><td class='mono'>/fhir/Encounter</td><td><span class='pill no'>denied</span></td><td>—</td></tr></tbody>
+    </table>
+  </div>
+  <p class="small muted" style="margin-top:8px">Every request, including refusals and failed sign-ins, is written to the audit log through Kafka before any data is returned. If the audit write fails, the request fails.</p>
+</section>
+
+<section>
+  <h2>Headline figures</h2>
+  <p>From the de-identified dashboard views, Nov 2025 to Oct 2026. Dashboards and executives see only these aggregates; counts under 5 are hidden.</p>
+  <div class="stats">
+    <div><div class="v">582</div><div class="s">inpatient admissions</div></div>
+    <div><div class="v">4.8 days</div><div class="s">average length of stay</div></div>
+    <div><div class="v">9.1%</div><div class="s">claims denied (volume-weighted)</div></div>
+    <div><div class="v">$3.65M</div><div class="s">net income · sales revenue $754k</div></div>
+  </div>
+  <div class="charts">
+    <figure><h3>Inpatient admissions per month</h3><svg viewBox='0 0 640 240' role='img' aria-label='Inpatient admissions per month'><line x1='52' x2='624' y1='210.0' y2='210.0' class='grid'/><text x='44' y='214.0' class='tick' text-anchor='end'>0</text><line x1='52' x2='624' y1='161.5' y2='161.5' class='grid'/><text x='44' y='165.5' class='tick' text-anchor='end'>25</text><line x1='52' x2='624' y1='113.0' y2='113.0' class='grid'/><text x='44' y='117.0' class='tick' text-anchor='end'>50</text><line x1='52' x2='624' y1='64.5' y2='64.5' class='grid'/><text x='44' y='68.5' class='tick' text-anchor='end'>75</text><line x1='52' x2='624' y1='16.0' y2='16.0' class='grid'/><text x='44' y='20.0' class='tick' text-anchor='end'>100</text><text x='75.8' y='230' class='tick' text-anchor='middle'>Nov</text><text x='123.5' y='230' class='tick' text-anchor='middle'>Dec</text><text x='171.2' y='230' class='tick' text-anchor='middle'>Jan</text><text x='218.8' y='230' class='tick' text-anchor='middle'>Feb</text><text x='266.5' y='230' class='tick' text-anchor='middle'>Mar</text><text x='314.2' y='230' class='tick' text-anchor='middle'>Apr</text><text x='361.8' y='230' class='tick' text-anchor='middle'>May</text><text x='409.5' y='230' class='tick' text-anchor='middle'>Jun</text><text x='457.2' y='230' class='tick' text-anchor='middle'>Jul</text><text x='504.8' y='230' class='tick' text-anchor='middle'>Aug</text><text x='552.5' y='230' class='tick' text-anchor='middle'>Sep</text><text x='600.2' y='230' class='tick' text-anchor='middle'>Oct</text><path class='bar s1' d='M61.1,210.0 V76.3 Q61.1,72.3 65.1,72.3 H86.6 Q90.6,72.3 90.6,76.3 V210.0 Z' data-tip='Nov 2025: 71 admissions'/><path class='bar s1' d='M108.7,210.0 V120.9 Q108.7,116.9 112.7,116.9 H134.3 Q138.3,116.9 138.3,120.9 V210.0 Z' data-tip='Dec 2025: 48 admissions'/><path class='bar s1' d='M156.4,210.0 V117.0 Q156.4,113.0 160.4,113.0 H181.9 Q185.9,113.0 185.9,117.0 V210.0 Z' data-tip='Jan 2026: 50 admissions'/><path class='bar s1' d='M204.1,210.0 V132.5 Q204.1,128.5 208.1,128.5 H229.6 Q233.6,128.5 233.6,132.5 V210.0 Z' data-tip='Feb 2026: 42 admissions'/><path class='bar s1' d='M251.7,210.0 V91.8 Q251.7,87.8 255.7,87.8 H277.3 Q281.3,87.8 281.3,91.8 V210.0 Z' data-tip='Mar 2026: 63 admissions'/><path class='bar s1' d='M299.4,210.0 V140.3 Q299.4,136.3 303.4,136.3 H324.9 Q328.9,136.3 328.9,140.3 V210.0 Z' data-tip='Apr 2026: 38 admissions'/><path class='bar s1' d='M347.1,210.0 V111.2 Q347.1,107.2 351.1,107.2 H372.6 Q376.6,107.2 376.6,111.2 V210.0 Z' data-tip='May 2026: 53 admissions'/><path class='bar s1' d='M394.7,210.0 V124.8 Q394.7,120.8 398.7,120.8 H420.3 Q424.3,120.8 424.3,124.8 V210.0 Z' data-tip='Jun 2026: 46 admissions'/><path class='bar s1' d='M442.4,210.0 V128.6 Q442.4,124.6 446.4,124.6 H467.9 Q471.9,124.6 471.9,128.6 V210.0 Z' data-tip='Jul 2026: 44 admissions'/><path class='bar s1' d='M490.1,210.0 V132.5 Q490.1,128.5 494.1,128.5 H515.6 Q519.6,128.5 519.6,132.5 V210.0 Z' data-tip='Aug 2026: 42 admissions'/><path class='bar s1' d='M537.7,210.0 V142.2 Q537.7,138.2 541.7,138.2 H563.3 Q567.3,138.2 567.3,142.2 V210.0 Z' data-tip='Sep 2026: 37 admissions'/><path class='bar s1' d='M585.4,210.0 V120.9 Q585.4,116.9 589.4,116.9 H610.9 Q614.9,116.9 614.9,120.9 V210.0 Z' data-tip='Oct 2026: 48 admissions'/></svg><figcaption>Both hospitals combined. Hover a bar for its value.</figcaption></figure>
+    <figure><h3>Claim denial rate per month</h3><svg viewBox='0 0 640 240' role='img' aria-label='Claim denial rate by month'><line x1='52' x2='624' y1='210.0' y2='210.0' class='grid'/><text x='44' y='214.0' class='tick' text-anchor='end'>0.0%</text><line x1='52' x2='624' y1='161.5' y2='161.5' class='grid'/><text x='44' y='165.5' class='tick' text-anchor='end'>5.0%</text><line x1='52' x2='624' y1='113.0' y2='113.0' class='grid'/><text x='44' y='117.0' class='tick' text-anchor='end'>10.0%</text><line x1='52' x2='624' y1='64.5' y2='64.5' class='grid'/><text x='44' y='68.5' class='tick' text-anchor='end'>15.0%</text><line x1='52' x2='624' y1='16.0' y2='16.0' class='grid'/><text x='44' y='20.0' class='tick' text-anchor='end'>20.0%</text><text x='75.8' y='230' class='tick' text-anchor='middle'>Nov</text><text x='123.5' y='230' class='tick' text-anchor='middle'>Dec</text><text x='171.2' y='230' class='tick' text-anchor='middle'>Jan</text><text x='218.8' y='230' class='tick' text-anchor='middle'>Feb</text><text x='266.5' y='230' class='tick' text-anchor='middle'>Mar</text><text x='314.2' y='230' class='tick' text-anchor='middle'>Apr</text><text x='361.8' y='230' class='tick' text-anchor='middle'>May</text><text x='409.5' y='230' class='tick' text-anchor='middle'>Jun</text><text x='457.2' y='230' class='tick' text-anchor='middle'>Jul</text><text x='504.8' y='230' class='tick' text-anchor='middle'>Aug</text><text x='552.5' y='230' class='tick' text-anchor='middle'>Sep</text><text x='600.2' y='230' class='tick' text-anchor='middle'>Oct</text><polyline class='line s1' points='75.8,103.3 123.5,73.2 171.2,154.7 218.8,190.6 266.5,135.3 314.2,69.3 361.8,49.0 409.5,62.6 457.2,116.9 504.8,144.0 552.5,161.5 600.2,210.0'/><circle class='dot s1' cx='75.8' cy='103.3' r='4' data-tip='Nov 2025: Denial rate 11.0%'/><circle class='dot s1' cx='123.5' cy='73.2' r='4' data-tip='Dec 2025: Denial rate 14.1%'/><circle class='dot s1' cx='171.2' cy='154.7' r='4' data-tip='Jan 2026: Denial rate 5.7%'/><circle class='dot s1' cx='218.8' cy='190.6' r='4' data-tip='Feb 2026: Denial rate 2.0%'/><circle class='dot s1' cx='266.5' cy='135.3' r='4' data-tip='Mar 2026: Denial rate 7.7%'/><circle class='dot s1' cx='314.2' cy='69.3' r='4' data-tip='Apr 2026: Denial rate 14.5%'/><circle class='dot s1' cx='361.8' cy='49.0' r='4' data-tip='May 2026: Denial rate 16.6%'/><circle class='dot s1' cx='409.5' cy='62.6' r='4' data-tip='Jun 2026: Denial rate 15.2%'/><circle class='dot s1' cx='457.2' cy='116.9' r='4' data-tip='Jul 2026: Denial rate 9.6%'/><circle class='dot s1' cx='504.8' cy='144.0' r='4' data-tip='Aug 2026: Denial rate 6.8%'/><circle class='dot s1' cx='552.5' cy='161.5' r='4' data-tip='Sep 2026: Denial rate 5.0%'/><circle class='dot s1' cx='600.2' cy='210.0' r='4' data-tip='Oct 2026: Denial rate 0.0%'/></svg><figcaption>Share of submitted claims denied by the payer, weighted by claim volume.</figcaption></figure>
+    <figure><h3>Revenue and expenses per month</h3>
+      <div class="legend"><span><i style="background:var(--s1)"></i>Revenue</span><span><i style="background:var(--s2)"></i>Expenses</span></div>
+      <svg viewBox='0 0 710 240' role='img' aria-label='Revenue and expenses by month'><line x1='52' x2='624' y1='210.0' y2='210.0' class='grid'/><text x='44' y='214.0' class='tick' text-anchor='end'>$0</text><line x1='52' x2='624' y1='161.5' y2='161.5' class='grid'/><text x='44' y='165.5' class='tick' text-anchor='end'>$500k</text><line x1='52' x2='624' y1='113.0' y2='113.0' class='grid'/><text x='44' y='117.0' class='tick' text-anchor='end'>$1.00M</text><line x1='52' x2='624' y1='64.5' y2='64.5' class='grid'/><text x='44' y='68.5' class='tick' text-anchor='end'>$1.50M</text><line x1='52' x2='624' y1='16.0' y2='16.0' class='grid'/><text x='44' y='20.0' class='tick' text-anchor='end'>$2.00M</text><text x='75.8' y='230' class='tick' text-anchor='middle'>Nov</text><text x='123.5' y='230' class='tick' text-anchor='middle'>Dec</text><text x='171.2' y='230' class='tick' text-anchor='middle'>Jan</text><text x='218.8' y='230' class='tick' text-anchor='middle'>Feb</text><text x='266.5' y='230' class='tick' text-anchor='middle'>Mar</text><text x='314.2' y='230' class='tick' text-anchor='middle'>Apr</text><text x='361.8' y='230' class='tick' text-anchor='middle'>May</text><text x='409.5' y='230' class='tick' text-anchor='middle'>Jun</text><text x='457.2' y='230' class='tick' text-anchor='middle'>Jul</text><text x='504.8' y='230' class='tick' text-anchor='middle'>Aug</text><text x='552.5' y='230' class='tick' text-anchor='middle'>Sep</text><text x='600.2' y='230' class='tick' text-anchor='middle'>Oct</text><polyline class='line s1' points='75.8,115.6 123.5,119.2 171.2,116.9 218.8,118.8 266.5,115.3 314.2,119.7 361.8,119.2 409.5,114.7 457.2,119.7 504.8,122.7 552.5,118.4 600.2,115.7'/><circle class='dot s1' cx='75.8' cy='115.6' r='4' data-tip='Nov 2025: Revenue $974k'/><circle class='dot s1' cx='123.5' cy='119.2' r='4' data-tip='Dec 2025: Revenue $936k'/><circle class='dot s1' cx='171.2' cy='116.9' r='4' data-tip='Jan 2026: Revenue $960k'/><circle class='dot s1' cx='218.8' cy='118.8' r='4' data-tip='Feb 2026: Revenue $940k'/><circle class='dot s1' cx='266.5' cy='115.3' r='4' data-tip='Mar 2026: Revenue $976k'/><circle class='dot s1' cx='314.2' cy='119.7' r='4' data-tip='Apr 2026: Revenue $931k'/><circle class='dot s1' cx='361.8' cy='119.2' r='4' data-tip='May 2026: Revenue $936k'/><circle class='dot s1' cx='409.5' cy='114.7' r='4' data-tip='Jun 2026: Revenue $983k'/><circle class='dot s1' cx='457.2' cy='119.7' r='4' data-tip='Jul 2026: Revenue $931k'/><circle class='dot s1' cx='504.8' cy='122.7' r='4' data-tip='Aug 2026: Revenue $900k'/><circle class='dot s1' cx='552.5' cy='118.4' r='4' data-tip='Sep 2026: Revenue $945k'/><circle class='dot s1' cx='600.2' cy='115.7' r='4' data-tip='Oct 2026: Revenue $972k'/><text class='dlabel' x='608.2' y='119.7'>Revenue</text><polyline class='line s2' points='75.8,146.9 123.5,148.9 171.2,148.3 218.8,147.7 266.5,147.9 314.2,146.2 361.8,148.4 409.5,146.0 457.2,149.1 504.8,147.2 552.5,149.2 600.2,144.2'/><circle class='dot s2' cx='75.8' cy='146.9' r='4' data-tip='Nov 2025: Expenses $651k'/><circle class='dot s2' cx='123.5' cy='148.9' r='4' data-tip='Dec 2025: Expenses $630k'/><circle class='dot s2' cx='171.2' cy='148.3' r='4' data-tip='Jan 2026: Expenses $636k'/><circle class='dot s2' cx='218.8' cy='147.7' r='4' data-tip='Feb 2026: Expenses $643k'/><circle class='dot s2' cx='266.5' cy='147.9' r='4' data-tip='Mar 2026: Expenses $640k'/><circle class='dot s2' cx='314.2' cy='146.2' r='4' data-tip='Apr 2026: Expenses $658k'/><circle class='dot s2' cx='361.8' cy='148.4' r='4' data-tip='May 2026: Expenses $635k'/><circle class='dot s2' cx='409.5' cy='146.0' r='4' data-tip='Jun 2026: Expenses $660k'/><circle class='dot s2' cx='457.2' cy='149.1' r='4' data-tip='Jul 2026: Expenses $628k'/><circle class='dot s2' cx='504.8' cy='147.2' r='4' data-tip='Aug 2026: Expenses $647k'/><circle class='dot s2' cx='552.5' cy='149.2' r='4' data-tip='Sep 2026: Expenses $626k'/><circle class='dot s2' cx='600.2' cy='144.2' r='4' data-tip='Oct 2026: Expenses $678k'/><text class='dlabel' x='608.2' y='148.2'>Expenses</text></svg><figcaption>From the general ledger, all cost centres.</figcaption></figure>
+  </div>
+</section>
+
+<section>
+  <h2>Pipeline and safety checks</h2>
+  <p>The last results of each automated check, as recorded in the warehouse's audit schema.</p>
+  <div class="tbl checks">
+    <table>
+      <thead><tr><th>Check</th><th>Result</th><th>Detail</th></tr></thead>
+      <tbody>
+        <tr><td>Scheduled pipeline (Airflow)</td><td><span class="pill ok">pass</span></td><td>Runs every 15 minutes: checks connectors, builds and tests 207 models and tests, publishes 30 tables in one transaction.</td></tr>
+        <tr><td>Source reconciliation</td><td><span class="pill ok">6 of 6</span></td><td>Row counts in the warehouse match the source systems for patients, admissions, visits, claims, invoices and purchase orders.</td></tr>
+        <tr><td>Change capture</td><td><span class="pill ok">pass</span></td><td>An update, a delete and a new admission in the source all appeared in the warehouse after the next run.</td></tr>
+        <tr><td>Publish safety</td><td><span class="pill ok">pass</span></td><td>One invalid diagnosis code blocked the whole publish; live data stayed unchanged until it was fixed.</td></tr>
+        <tr><td>Backups and restore drill</td><td><span class="pill ok">pass</span></td><td>Log shipped every 60 seconds (29 segments, 0 failures) plus nightly full backups. The restored copy matched live, including a change made 17 seconds after the backup.</td></tr>
+        <tr><td>Raw archive (Apache Iceberg)</td><td><span class="pill ok">pass</span></td><td>58,076 change events archived, exactly Kafka's 58,078 minus 2 deletion markers. Deletes are kept with their before-image.</td></tr>
+        <tr><td>FHIR conformance</td><td><span class="pill ok">0 errors</span></td><td>300 resources across 6 types, identified and de-identified, checked against FHIR R4 with the HL7 validator. A broken resource is rejected.</td></tr>
+        <tr><td>Monitoring</td><td><span class="pill ok">13 alerts</span></td><td>While capturing this page, the policy-engine alert fired once: one decision took longer than 0.5 seconds on the busy laptop. Timeouts now get one retry before the request is refused.</td></tr>
+        <tr><td>Fail-closed</td><td><span class="pill ok">pass</span></td><td>With the policy engine stopped, the API returned 503 and no data. With row-level security context missing, the database returns zero rows.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section>
+  <h2>Explore it on the build machine</h2>
+  <p class="small muted">These addresses work only on the laptop running the stack. Sign-in details are in <span class="mono">.env</span> and <span class="mono">identity/keycloak/dev-users.env</span> in the repository.</p>
+  <div class="links">
+    <div><h3>API documentation</h3><p class="small mono">http://localhost:8000/docs</p></div>
+    <div><h3>Operations dashboard (Grafana)</h3><p class="small mono">http://localhost:3000</p></div>
+    <div><h3>Alerts (Prometheus)</h3><p class="small mono">http://localhost:9090/alerts</p></div>
+    <div><h3>Pipeline runs (Airflow)</h3><p class="small mono">http://localhost:8082</p></div>
+    <div><h3>Business dashboard (Superset)</h3><p class="small mono">http://localhost:8088</p></div>
+    <div><h3>Dataset catalogue</h3><p class="small">A finance analyst's catalogue lists 23 datasets they may read.</p></div>
+  </div>
+</section>
+
+<footer>Health Data Warehouse · Phase 1 preview · captured 7 November 2026 from the local build · synthetic data only</footer>
+</div>
+<div id="tip" hidden></div>
+<script>
+(function () {
+  var tip = document.getElementById('tip');
+  document.addEventListener('mouseover', function (e) {
+    var t = e.target.closest && e.target.closest('[data-tip]');
+    if (!t) { tip.hidden = true; return; }
+    tip.textContent = t.getAttribute('data-tip'); tip.hidden = false;
+  });
+  document.addEventListener('mousemove', function (e) {
+    if (!tip.hidden) { tip.style.left = (e.clientX + 12) + 'px'; tip.style.top = (e.clientY - 30) + 'px'; }
+  });
+})();
+</script>

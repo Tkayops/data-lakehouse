@@ -1,0 +1,186 @@
+{
+  "domains": [
+    "core",
+    "clinical_inpatient",
+    "clinical_outpatient",
+    "claims",
+    "finance",
+    "sales",
+    "procurement",
+    "audit"
+  ],
+  "level_rank": {
+    "full": 8,
+    "care_team": 7,
+    "own": 6,
+    "consent": 5,
+    "coded": 4,
+    "masked": 3,
+    "deidentified": 2,
+    "aggregate": 1,
+    "none": 0
+  },
+  "roles": {
+    "clinician": {
+      "purposes": [
+        "TREAT",
+        "ETREAT"
+      ],
+      "levels": {
+        "core": "care_team",
+        "clinical_inpatient": "care_team",
+        "clinical_outpatient": "care_team"
+      }
+    },
+    "claims_officer": {
+      "purposes": [
+        "HPAYMT"
+      ],
+      "levels": {
+        "core": "full",
+        "clinical_inpatient": "coded",
+        "clinical_outpatient": "coded",
+        "claims": "full",
+        "finance": "full"
+      }
+    },
+    "finance_analyst": {
+      "purposes": [
+        "HOPERAT",
+        "HPAYMT"
+      ],
+      "levels": {
+        "core": "masked",
+        "clinical_inpatient": "aggregate",
+        "clinical_outpatient": "aggregate",
+        "claims": "masked",
+        "finance": "full",
+        "sales": "aggregate",
+        "procurement": "aggregate"
+      }
+    },
+    "sales_analyst": {
+      "purposes": [
+        "HOPERAT"
+      ],
+      "levels": {
+        "clinical_outpatient": "aggregate",
+        "finance": "aggregate",
+        "sales": "full"
+      }
+    },
+    "procurement_officer": {
+      "purposes": [
+        "HOPERAT"
+      ],
+      "levels": {
+        "clinical_inpatient": "aggregate",
+        "clinical_outpatient": "aggregate",
+        "finance": "aggregate",
+        "procurement": "full"
+      }
+    },
+    "executive": {
+      "purposes": [
+        "HOPERAT"
+      ],
+      "levels": {
+        "core": "aggregate",
+        "clinical_inpatient": "aggregate",
+        "clinical_outpatient": "aggregate",
+        "claims": "aggregate",
+        "finance": "aggregate",
+        "sales": "aggregate",
+        "procurement": "aggregate"
+      }
+    },
+    "data_scientist": {
+      "purposes": [
+        "HRESCH"
+      ],
+      "levels": {
+        "core": "deidentified",
+        "clinical_inpatient": "deidentified",
+        "clinical_outpatient": "deidentified",
+        "claims": "deidentified",
+        "finance": "masked",
+        "sales": "full",
+        "procurement": "full"
+      }
+    },
+    "partner": {
+      "purposes": [
+        "TREAT",
+        "HPAYMT"
+      ],
+      "levels": {
+        "core": "consent",
+        "clinical_inpatient": "consent",
+        "clinical_outpatient": "consent",
+        "claims": "own"
+      }
+    },
+    "auditor": {
+      "purposes": [
+        "HOPERAT"
+      ],
+      "levels": {
+        "audit": "full"
+      }
+    },
+    "data_engineer": {
+      "purposes": [
+        "HOPERAT"
+      ],
+      "levels": {}
+    }
+  },
+  "mask_tags": {
+    "full": [],
+    "care_team": [],
+    "own": [],
+    "consent": [],
+    "coded": [
+      "free_text",
+      "phone",
+      "email",
+      "address"
+    ],
+    "masked": [
+      "name",
+      "national_id",
+      "phone",
+      "email",
+      "address",
+      "birth_date",
+      "free_text"
+    ],
+    "deidentified": [
+      "name",
+      "national_id",
+      "phone",
+      "email",
+      "address",
+      "birth_date",
+      "free_text",
+      "patient_id"
+    ],
+    "aggregate": [],
+    "none": []
+  },
+  "confidentiality_rank": {
+    "N": 0,
+    "R": 1,
+    "V": 2
+  },
+  "dataset_scope_aliases": {
+    "clinical": [
+      "clinical_inpatient",
+      "clinical_outpatient"
+    ]
+  },
+  "aggregate_excluded_levels": [
+    "consent",
+    "own"
+  ]
+}

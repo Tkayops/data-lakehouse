@@ -1,0 +1,68 @@
+name: hdw
+version: "1.0.0"
+config-version: 2
+profile: hdw
+
+model-paths: ["models"]
+seed-paths: ["seeds"]
+macro-paths: ["macros"]
+snapshot-paths: ["snapshots"]
+clean-targets: ["target", "logs"]
+
+# Write-audit-publish: every model below builds into the `build` schema and is tested there.
+# Only when the whole run is clean does the on-run-end hook copy build.* into the live tables, in one transaction.
+vars:
+  publish_order:
+    - core.facility
+    - core.organization
+    - core.vendor
+    - core.product
+    - core.code_set
+    - core.provider
+    - core.patient
+    - core.patient_identifier
+    - core.encounter
+    - clinical_inpatient.admission
+    - clinical_inpatient.diagnosis
+    - clinical_inpatient.observation
+    - clinical_outpatient.visit
+    - clinical_outpatient.diagnosis
+    - claims.coverage
+    - claims.claim
+    - claims.claim_line
+    - claims.remittance
+    - sales.customer
+    - sales.sales_order
+    - sales.order_line
+    - procurement.purchase_order
+    - procurement.po_line
+    - procurement.goods_receipt
+    - procurement.stock_level
+    - finance.invoice
+    - finance.payment
+    - finance.gl_entry
+    - finance.budget
+    - governance.consent
+  # ICD-10 codes the ML zone never shows, even on stays without a sensitivity label:
+  # HIV (B20-B24, Z21), mental and behavioural disorders including substance use (F), termination of pregnancy (O04).
+  ml_sensitive_icd10: '^(B2[0-4]|Z21|F|O04)'
+
+models:
+  hdw:
+    build:
+      +schema: build
+      +materialized: table
+    mart:
+      +schema: mart
+      +materialized: view
+    # The ML zone (selectors.yml: `ml`), read by data scientists as hdw_ml. Never published, never in the API.
+    ml:
+      +schema: ml
+      +materialized: table
+
+seeds:
+  hdw:
+    +schema: build
+
+on-run-end:
+  - "{{ publish_if_clean(results) }}"

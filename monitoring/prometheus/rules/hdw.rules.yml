@@ -1,0 +1,183 @@
+# HDW alert rules. Runbook (what to do first): monitoring/README.md.
+# Labels: severity (critical = act now, warning = act today) and component (warehouse, api, pipeline,
+# compliance, monitoring), so Alertmanager can route compliance alerts to compliance, not on-call.
+# Unit tests: hdw.rules.test.yml (promtool test rules).
+
+groups:
+  - name: hdw-availability
+    rules:
+      - alert: WarehouseDown
+        expr: pg_up == 0
+        for: 1m
+        labels:
+          severity: critical
+          component: warehouse
+        annotations:
+          summary: The warehouse database is unreachable
+          description: >-
+            postgres-exporter has not been able to connect to the warehouse (warehouse:5432, database hdw)
+            for more than a minute. The Data API, dbt publishing and every dashboard that reads the
+            warehouse are failing.
+
+      - alert: DataApiDown
+        expr: up{job="api"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          component: api
+        annotations:
+          summary: The Data API is down
+          description: >-
+            Prometheus has not been able to reach the Data API (api:8000/metrics) for more than
+            2 minutes. FHIR and dataset requests are failing.
+
+  - name: hdw-api
+    rules:
+      - alert: ApiErrorRate
+        expr: |
+          sum(rate(hdw_api_requests_total{status=~"5.."}[5m]))
+            / sum(rate(hdw_api_requests_total[5m]))
+            > 0.05
+        for: 5m
+        labels:
+          severity: warning
+          component: api
+        annotations:
+          summary: More than 5% of Data API requests are failing
+          description: >-
+            {{ $value | humanizePercentage }} of Data API requests returned a server error (HTTP 5xx)
+            over the last 5 minutes (threshold 5%).
+
+      - alert: ApiLatencyHigh
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(hdw_api_request_seconds_bucket[5m])))
+            > 1
+        for: 5m
+        labels:
+          severity: warning
+          component: api
+        annotations:
+          summary: The Data API is slow
+          description: >-
+            The slowest 5% of Data API requests took longer than {{ $value | humanizeDuration }} over
+            the last 5 minutes (target: under 1 second).
+
+      - alert: PolicyEngineErrors
+        expr: increase(hdw_policy_errors_total[5m]) > 0
+        labels:
+          severity: critical
+          component: api
+        annotations:
+          summary: The Data API could not get policy decisions from OPA
+          description: >-
+            About {{ printf "%.0f" $value }} request(s) in the last 5 minutes could not be checked
+            against the access policy. The API fails closed, so every one of them was refused
+            (HTTP 503), including clinical requests.
+
+      - alert: AuditWriteFailures
+        expr: increase(hdw_audit_failures_total[5m]) > 0
+        labels:
+          severity: critical
+          component: compliance
+        annotations:
+          summary: The Data API could not write audit events
+          description: >-
+            About {{ printf "%.0f" $value }} audit event(s) could not be written to Kafka in the last
+            5 minutes. Those requests were refused (HTTP 503) and returned no data, because the API
+            never serves data it cannot audit.
+
+  - name: hdw-pipeline
+    rules:
+      - alert: PipelineStale
+        expr: hdw_last_publish_age_seconds > 1800
+        for: 5m
+        labels:
+          severity: warning
+          component: pipeline
+        annotations:
+          summary: The warehouse has not been refreshed for more than 30 minutes
+          description: >-
+            Last dbt publish: {{ if gt $value 1e300 }}none recorded{{ else }}{{ $value | humanizeDuration }} ago{{ end }}.
+            The build runs every 15 minutes, so at least one run has failed or not started.
+            Dashboards and the API are serving older data.
+
+      - alert: BackupStale
+        expr: hdw_last_backup_age_seconds > 93600
+        labels:
+          severity: warning
+          component: warehouse
+        annotations:
+          summary: No successful warehouse backup in the last 26 hours
+          description: >-
+            Last successful backup: {{ if gt $value 1e300 }}none recorded{{ else }}{{ $value | humanizeDuration }} ago{{ end }}.
+            The nightly backup was missed or failed.
+
+      - alert: DataQualityFailures
+        expr: hdw_dq_failures_24h > 0
+        labels:
+          severity: warning
+          component: pipeline
+        annotations:
+          summary: Data-quality checks failed in the last 24 hours
+          description: >-
+            {{ $value }} data-quality result(s) in audit.dq_result were not 'pass' in the last 24 hours
+            (for example source and warehouse row counts that do not reconcile).
+
+      - alert: KafkaConsumerLag
+        expr: sum by (consumergroup) (kafka_consumergroup_lag) > 10000
+        for: 10m
+        labels:
+          severity: warning
+          component: pipeline
+        annotations:
+          summary: Kafka sink {{ $labels.consumergroup }} is falling behind
+          description: >-
+            Consumer group {{ $labels.consumergroup }} has been more than 10,000 messages behind for
+            10 minutes (now {{ $value | humanize }}). Source changes, or for connect-sink-audit the
+            audit events, are reaching the warehouse late.
+
+  - name: hdw-compliance
+    rules:
+      - alert: BreakGlassUsed
+        expr: hdw_break_glass_15m > 0
+        labels:
+          severity: warning
+          component: compliance
+        annotations:
+          summary: Break-glass access was used
+          description: >-
+            {{ $value }} request(s) in the last 15 minutes used break-glass: a clinician declaring
+            emergency treatment (ETREAT) overrode a patient's consent denial. Compliance must review
+            every use.
+
+      - alert: ManyAccessDenials
+        expr: hdw_audit_events_15m{outcome="denied"} > 50
+        labels:
+          severity: warning
+          component: compliance
+        annotations:
+          summary: Unusually many access denials
+          description: >-
+            {{ $value }} requests were denied in the last 15 minutes (threshold 50). Someone may be
+            probing for data they are not allowed to see, or a client or role is misconfigured.
+
+  - name: hdw-monitoring
+    rules:
+      # Without this, a dead exporter or a failing metric query silences every alert above that
+      # depends on it (pg_up and the hdw_* metrics simply disappear).
+      - alert: MonitoringGap
+        expr: |
+          up{job=~"postgres-exporter|kafka-exporter"} == 0
+            or pg_exporter_last_scrape_error == 1
+            or absent(hdw_last_publish_age_seconds)
+        for: 10m
+        labels:
+          severity: warning
+          component: monitoring
+        annotations:
+          summary: Part of the monitoring is not working
+          description: >-
+            Monitoring data is missing{{ with $labels.job }} from {{ . }}{{ end }}: an exporter is down
+            (kafka-exporter also stops when Kafka is unreachable), a warehouse metric query is failing
+            (for example a missing grant for hdw_monitor), or the hdw_* metrics are absent. Until it is
+            fixed, alerts such as WarehouseDown, PipelineStale and BreakGlassUsed cannot fire.

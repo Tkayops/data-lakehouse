@@ -1,0 +1,200 @@
+# Data Lakehouse
+
+A governed data lakehouse for five domains: clinical (inpatient and outpatient), finance, sales, claims and procurement. Every raw change is kept in Apache Iceberg tables on object storage; tested, curated tables are published to PostgreSQL 18. People reach the data only through a FHIR R4 API that checks policy on every request, through de-identified Superset dashboards, or, for data scientists, through a de-identified ML zone. Everything is open source.
+
+**The repository ships with synthetic demo data only. Never load real patient data into a development setup.**
+
+| Document | What it covers |
+|---|---|
+| [docs/Data-Lakehouse-Summary.pdf](docs/Data-Lakehouse-Summary.pdf) | Two-page summary |
+| [docs/Data-Lakehouse-Documentation.pdf](docs/Data-Lakehouse-Documentation.pdf) | Full system documentation: architecture, policy, pipeline, API, operations, costs |
+| [docs/CONTRACT.md](docs/CONTRACT.md) | Integration contract between components |
+| [ml/README.md](ml/README.md) | The ML layer: training data, JupyterHub, MLflow, model approval |
+
+## Start the warehouse
+
+### What you need
+
+- **Docker Engine with Docker Compose 2.24 or newer.** Check with `docker compose version`. On Windows, use Docker Desktop with WSL 2.
+- **Memory:** 8 GB of RAM for the warehouse on its own (it uses about 1.5 GB); 16 GB to run every optional service as well. With Docker Desktop, give its VM at least 6 GB.
+- **Disk:** about 6 GB for the warehouse's container images, about 20 GB with every optional service.
+- **Python 3, curl and git** on the host. The setup script uses Python to generate random secrets.
+
+The first start downloads and builds images, which takes 10 to 20 minutes depending on your connection. Later starts take about a minute.
+
+### 1. Get the code and create your secrets
+
+```bash
+git clone https://github.com/Jiva-Technologies/data-lakehouse.git
+cd data-lakehouse
+scripts/init-env.sh
+```
+
+`init-env.sh` writes two git-ignored files with random secrets: `.env` (every password and key the services use) and `identity/keycloak/dev-users.env` (the Keycloak test users). Run it once. Never commit either file.
+
+### 2. Start the warehouse
+
+```bash
+docker compose --profile core --profile pipeline up -d --build
+```
+
+This starts 10 services: the PostgreSQL warehouse, object storage, the backup service, Kafka, the policy engine (OPA), the cache (Valkey), the Data API, the demo source database, Kafka Connect with Debezium, and the raw-archive writer. A one-off `migrate` job also runs: it creates the schemas, tables, roles and row-level security, then exits.
+
+Wait until everything is healthy, usually 2 to 5 minutes on the first start:
+
+```bash
+docker compose --profile core --profile pipeline ps
+```
+
+`warehouse`, `kafka`, `connect` and `api` should show `(healthy)`. `migrate` shows `Exited (0)`, which is expected.
+
+### 3. Load the data
+
+```bash
+scripts/register-connectors.sh
+sleep 60
+docker compose --profile core --profile tools run --rm dbt build
+```
+
+1. `register-connectors.sh` creates the change-data-capture connectors. Debezium copies the demo source into the `staging` schema; give it about a minute.
+2. `dbt build` builds every table, runs the data tests, and publishes all 30 tables in one transaction. It should end with `Publishing 30 tables in one transaction` and `Done. PASS=207 ... ERROR=0`. If it reports `PUBLISH SKIPPED` because staging is still filling, wait a minute and run it again.
+
+### 4. Check that it works
+
+```bash
+curl -s http://localhost:8000/health
+docker compose exec warehouse psql -U postgres -d hdw -c "select count(*) as patients from core.patient;"
+```
+
+The health check returns `{"status":"ok","database":true,"policy":true}`, and the count shows 2,000 patients.
+
+To call the API, make a local test token (dev mode only). PyJWT is needed once, in a small virtual environment:
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install -q pyjwt
+TOKEN=$(.venv/bin/python scripts/dev_token.py clinician --facility F001 --clearance R)
+curl -s -H "Authorization: Bearer $TOKEN" -H "X-Purpose-Of-Use: TREAT" \
+  "http://localhost:8000/fhir/Encounter?class=IMP&_count=2"
+```
+
+Interactive API docs are at http://localhost:8000/docs.
+
+### 5. Keep it updating (optional)
+
+To rebuild every 15 minutes and reconcile with the source every night, start Airflow and switch the two pipelines on (they start paused):
+
+```bash
+docker compose --profile core --profile pipeline --profile orchestration up -d
+docker compose exec airflow airflow dags unpause hdw_warehouse_build
+docker compose exec airflow airflow dags unpause hdw_reconcile_nightly
+```
+
+### Optional services
+
+Add profiles to the `up` command to start more. Every address binds to `localhost` only. Passwords are in `.env`.
+
+| Profile | Starts | Open | Sign in |
+|---|---|---|---|
+| `orchestration` | Airflow | http://localhost:8082 | `admin`, `AIRFLOW_ADMIN_PASSWORD` |
+| `monitoring` | Prometheus, Grafana, exporters | http://localhost:3000 | `admin`, `GRAFANA_ADMIN_PASSWORD` |
+| `identity` | Keycloak, APISIX gateway | http://localhost:8080 (gateway on :9080) | `admin`, `KEYCLOAK_ADMIN_PASSWORD`; test users in `identity/keycloak/dev-users.env` |
+| `bi` (needs `identity`) | Superset dashboards | http://localhost:8088 | A Keycloak test user |
+| `ml` | MLflow, JupyterHub | http://localhost:5000, http://localhost:8888 | JupyterHub: `scientist`, `JUPYTERHUB_DEV_PASSWORD` |
+
+For example, everything except BI and identity:
+
+```bash
+docker compose --profile core --profile pipeline --profile orchestration --profile monitoring --profile ml up -d --build
+```
+
+Instead of repeating `--profile`, you can set `export COMPOSE_PROFILES=core,pipeline,orchestration` and run plain `docker compose up -d`.
+
+### Stop, restart, reset
+
+```bash
+docker compose --profile core --profile pipeline stop      # stop; all data is kept
+docker compose --profile core --profile pipeline up -d     # start again
+docker compose --profile core --profile pipeline down      # remove the containers; data volumes are kept
+docker compose --profile core --profile pipeline down -v   # delete everything, including all data
+```
+
+Use the same profiles you started with. Every long-running service restarts by itself after a reboot.
+
+### If something goes wrong
+
+| Symptom | What to do |
+|---|---|
+| `run scripts/init-env.sh first` | Step 1 was skipped, or `.env` is in another folder. Run `scripts/init-env.sh` in the repository root. |
+| A container keeps restarting, or Docker Desktop crashes | Not enough memory. Give Docker more, or start fewer profiles. On Linux, the native engine (`DOCKER_CONTEXT=default`) uses less memory than Docker Desktop. |
+| `register-connectors.sh` says Kafka Connect is not answering | Connect is still starting. Check `docker compose --profile core --profile pipeline ps connect` and try again when it is healthy. |
+| `dbt build` ends with `PUBLISH SKIPPED` | A data test failed or staging is still loading; the live tables are unchanged. Wait a minute and re-run it, or read the failing test in the output. |
+| `port is already allocated` | Another program uses that port (5433, 5434, 8000, 8083, 8181, 8333 and the optional ports above). Stop it, or change the port in the compose file. |
+| The API answers `503` | The policy engine or Kafka is down, and the API fails closed by design. Check `docker compose ps` and restart that service. |
+
+## What is in the repository
+
+| Path | What it is |
+|---|---|
+| `db/migrations/` | Schemas, tables, foreign keys, roles, row-level security, dataset catalogue. Applied by `db/migrate.sh`. |
+| `source-demo/` | A stand-in for your EHR, billing and ERP databases, filled with fictional data. |
+| `pipeline/connect/` | Debezium source and JDBC sink connectors (source → Kafka → `staging`, audit topic → `audit`). |
+| `pipeline/dbt/` | Build models, 200+ data tests, write-audit-publish, de-identified `mart` views, the `ml` zone, patient history snapshot. |
+| `pipeline/archiver/` | Raw archive: every change event from Kafka into the Apache Iceberg table `raw.cdc_events` on object storage. |
+| `pipeline/fhir-validation/` | HL7 FHIR validator (HAPI 7.0.2) run over a sample of every resource type the API serves. |
+| `db/backup/` | Backup sidecar (Barman Cloud: WAL archiving and nightly base backups to object storage) and the restore drill. |
+| `monitoring/` | Prometheus, 13 alert rules with unit tests, Grafana "HDW Operations" dashboard, exporters. |
+| `policy/` | Open Policy Agent policies (Rego) and 104 tests: roles, purposes, SMART scopes, FHIR Consent, labels, masks. |
+| `api/` | FastAPI Data API: FHIR R4 facade and governed datasets. Unit and integration tests in `api/tests/`. |
+| `identity/`, `gateway/` | Keycloak realm (roles, SMART scopes, dev users) and APISIX gateway (standalone mode). |
+| `orchestration/` | Airflow DAGs: build every 15 minutes (then the ML zone), nightly source reconciliation. |
+| `ml/` | Phase 2: JupyterHub, MLflow, the readmission model's training and approval scripts. See [ml/README.md](ml/README.md). |
+| `bi/superset/` | Superset config, role bootstrap, and the "Health Overview" dashboard (`dashboards.py`). |
+| `docs/` | The summary and full documentation (PDF, built by `docs/build_summary_pdf.py` and `docs/build_pdf.py`), schema map, architecture page. |
+| `compose/` | Compose fragments for identity, orchestration, BI, monitoring and ML, included by `docker-compose.yml`. |
+
+## Operations
+
+```bash
+docker compose --profile core --profile tools run --rm restore-drill    # rebuild from backups and compare with live
+docker compose --profile core --profile tools run --rm fhir-validate    # FHIR R4 conformance of API output
+docker exec hdw-archiver-1 python verify.py                             # what the raw archive holds
+docker exec hdw-airflow-1 airflow dags trigger hdw_warehouse_build      # run the pipeline now (it also runs every 15 minutes)
+```
+
+Every long-running service has `restart: unless-stopped`, so the stack comes back by itself after a reboot (checked 7 Nov 2026: warehouse, connectors, backup, WAL archiving and the next pipeline run all recovered). Backups run when the `backup` service starts and every 24 hours after; WAL ships at least every 60 seconds. Run the restore drill and FHIR validation from CI or a nightly scheduler; both record their result in `audit`, and Prometheus alerts on failures or stale backups.
+
+## Tests
+
+```bash
+opa test policy/                                           # policy tests (OPA 1.22)
+docker compose run --rm -e TEST_ADMIN_DSN=postgresql://hdw_dbt:<password>@warehouse:5432/hdw api python -m pytest -q tests
+docker compose --profile core --profile tools run --rm dbt build      # data tests run before every publish
+```
+
+## Status (7 Nov 2026)
+
+Phase 1 is built and tested on a 7 GB laptop, with 16 services running together:
+- Warehouse, row-level security (fails closed), pipeline with inserts, updates and deletes, write-audit-publish.
+- 104 policy tests, 207 data tests, 24 API tests.
+- Keycloak token through APISIX; Superset dashboard queries.
+- **Backups:** WAL archiving and base backups to object storage. The restore drill matches the live warehouse on every key table, including a change made 17 seconds after the base backup.
+- **Monitoring:** 4 scrape targets up, 13 alert rules (unit-tested), and the Grafana dashboard. The exporter login can read counts only, never audit rows.
+- **Raw archive:** 58,076 change events in Iceberg, exactly matching Kafka minus 2 deletion markers.
+- **FHIR validation:** 300 sampled resources across 6 types, identified and de-identified, 0 errors. A deliberately broken Encounter is rejected.
+- **Airflow:** the 15-minute build and nightly reconciliation both succeed; all 6 reconciliation checks pass.
+
+Phase 2 (ML), built and tested 7 Nov 2026 alongside the 16 services above:
+- **ML zone:** schema `ml`, de-identified (research IDs, stay keys, month-level dates, sensitive codes removed), consent-filtered and point in time. 908 discharges from 1,614 admissions; 16 data checks; rebuilt by Airflow after every publish without ever blocking one.
+- **Access:** `hdw_ml` now reads only `ml` and `mart` (it could previously read every identifiable table). Notebooks run on their own network and cannot reach Kafka, the API, OPA, object storage or the sources.
+- **JupyterHub and MLflow:** sign-in, notebooks, experiment tracking and the model registry, checked end to end in a real kernel.
+- **Readmission model:** version 3 registered as `candidate` with a model card and accuracy by age, sex and facility. It is at chance level on the synthetic data, as expected, and not approved.
+
+Not built in the pilot (planned after it): NiFi for sources without change-data-capture, OpenBao, OpenSearch, Kubernetes manifests and failover, Alertmanager routing, and the bulk export endpoint.
+
+## Before production
+
+- Run PostgreSQL with CloudNativePG: synchronous replica, replica cluster at a second site, WAL archive to object-locked storage.
+- Run 3 Kafka brokers with replication factor 3 and `min.insync.replicas=2`.
+- Set `AUTH_MODE=oidc` on the API, and run OPA as a sidecar in each API pod.
+- Keep secrets in OpenBao instead of `.env`. Turn off Keycloak direct-access grants and delete the dev users.
+- Enable pgAudit and TLS everywhere, and add column encryption for national IDs.

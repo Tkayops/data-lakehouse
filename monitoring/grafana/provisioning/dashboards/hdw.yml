@@ -1,0 +1,16 @@
+# Grafana dashboard provisioning (mounted at /etc/grafana/provisioning/dashboards).
+# Dashboards are files in monitoring/grafana/dashboards (mounted at /etc/grafana/dashboards/hdw).
+# Edit the JSON in the repo; changes made in the UI cannot be saved.
+apiVersion: 1
+
+providers:
+  - name: hdw
+    orgId: 1
+    type: file
+    folder: HDW
+    folderUid: hdw
+    disableDeletion: true
+    allowUiUpdates: false
+    updateIntervalSeconds: 60
+    options:
+      path: /etc/grafana/dashboards/hdw

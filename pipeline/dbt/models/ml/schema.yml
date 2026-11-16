@@ -1,0 +1,32 @@
+version: 2
+# The ML zone (schema `ml`): de-identified, consent-filtered tables for data scientists (login hdw_ml).
+# Built with `dbt build --selector ml` after each warehouse publish. Further checks: tests/ml/.
+models:
+  - name: readmission_features
+    description: >
+      One row per eligible inpatient discharge, with features known at discharge and the 30-day readmission
+      label. Train only on rows where label_complete is true.
+    columns:
+      - name: stay_key
+        description: Pseudonymous stay key (keyed hash of the encounter ID). Only the warehouse can reverse it.
+        data_tests: [not_null, unique]
+      - name: research_id
+        description: Pseudonymous patient ID, the same one the API returns for de-identified reads.
+        data_tests: [not_null]
+      - name: facility_id
+        data_tests: [not_null]
+      - name: discharge_month
+        data_tests: [not_null]
+      - name: age_band
+        data_tests:
+          - accepted_values:
+              values: ['0-17', '18-39', '40-64', '65-79', '80+', 'unknown']
+      - name: readmitted_30d
+        data_tests: [not_null]
+      - name: label_complete
+        data_tests: [not_null]
+  - name: readmission_cohort_flow
+    description: Counts at each step from all admissions to the training cohort. Counts under 5 are suppressed.
+    columns:
+      - name: step
+        data_tests: [not_null, unique]

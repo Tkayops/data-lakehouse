@@ -1,0 +1,112 @@
+# APISIX standalone routes for the HDW Data API.
+# APISIX re-reads this file about once a second, and only when it ends with the #END marker.
+# ${{VAR:=default}} is substituted from the environment (see config.yaml nginx_config.envs).
+
+upstreams:
+  - id: hdw-api
+    type: roundrobin
+    scheme: http
+    pass_host: pass
+    nodes:
+      "api:8000": 1
+    timeout:
+      connect: 5
+      send: 60
+      read: 60
+
+plugin_configs:
+  # Authenticated API traffic: bearer token required, verified locally against Keycloak's JWKS.
+  - id: hdw-authenticated
+    desc: "Keycloak bearer token + per-IP rate limit + request id"
+    plugins:
+      request-id:
+        header_name: X-Request-Id
+        include_in_response: true
+        algorithm: uuid
+      openid-connect:
+        client_id: hdw-api
+        discovery: "http://keycloak:8080/realms/hdw/.well-known/openid-configuration"
+        bearer_only: true
+        use_jwks: true                     # verify signature locally; no introspection call
+        token_signing_alg_values_expected: RS256
+        accept_none_alg: false
+        accept_unsupported_alg: false
+        set_userinfo_header: false
+        set_id_token_header: false
+        set_access_token_header: false     # the API reads the original Authorization header
+        realm: hdw
+        timeout: 3
+        claim_validator:
+          issuer:
+            valid_issuers:
+              - "${{HDW_OIDC_ISSUER:=http://localhost:8080/realms/hdw}}"
+          audience:
+            match_with_client_id: true     # token "aud" must contain hdw-api
+      limit-count:
+        count: 600
+        time_window: 60
+        key_type: var
+        key: remote_addr
+        group: hdw-authenticated           # one 600/min budget per client IP across /fhir and /api
+        policy: local
+        rejected_code: 429
+        rejected_msg: "rate limit exceeded"
+        show_limit_quota_header: true
+
+  # Public endpoints: no token, still rate limited and traced.
+  - id: hdw-public
+    desc: "Unauthenticated: rate limit + request id"
+    plugins:
+      request-id:
+        header_name: X-Request-Id
+        include_in_response: true
+        algorithm: uuid
+      limit-count:
+        count: 600
+        time_window: 60
+        key_type: var
+        key: remote_addr
+        policy: local
+        rejected_code: 429
+        rejected_msg: "rate limit exceeded"
+        show_limit_quota_header: true
+
+routes:
+  - id: hdw-fhir
+    name: fhir
+    uris:
+      - /fhir
+      - /fhir/*
+    upstream_id: hdw-api
+    plugin_config_id: hdw-authenticated
+
+  - id: hdw-api
+    name: api
+    uris:
+      - /api/*
+    upstream_id: hdw-api
+    plugin_config_id: hdw-authenticated
+
+  # SMART on FHIR discovery and the CapabilityStatement must be readable before login.
+  # Exact URIs win over the /fhir/* prefix route above.
+  - id: hdw-fhir-discovery
+    name: fhir-discovery
+    uris:
+      - /fhir/metadata
+      - /fhir/.well-known/smart-configuration
+    methods: [GET, HEAD]
+    priority: 10
+    upstream_id: hdw-api
+    plugin_config_id: hdw-public
+
+  - id: hdw-health
+    name: health
+    uri: /health
+    methods: [GET, HEAD]
+    upstream_id: hdw-api
+    plugins:
+      request-id:
+        header_name: X-Request-Id
+        include_in_response: true
+        algorithm: uuid
+#END

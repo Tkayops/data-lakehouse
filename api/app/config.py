@@ -1,0 +1,29 @@
+from functools import lru_cache
+
+from pydantic_settings import BaseSettings
+
+
+class Settings(BaseSettings):
+    db_dsn: str
+    db_read_dsn: str | None = None          # read replica; defaults to db_dsn
+    opa_url: str = "http://opa:8181/v1/data/hdw/authz/decision"
+    opa_timeout_s: float = 0.5
+    valkey_url: str = "redis://valkey:6379/0"
+    kafka_bootstrap: str = "kafka:9092"
+    audit_topic: str = "hdw.audit.events"
+    audit_timeout_s: float = 5.0
+    auth_mode: str = "dev"                  # "dev" (HS256, for local testing) or "oidc" (Keycloak RS256)
+    dev_jwt_secret: str | None = None
+    dev_jwt_issuer: str = "hdw-dev"
+    oidc_issuer: str | None = None          # e.g. http://keycloak:8080/realms/hdw
+    oidc_jwks_url: str | None = None
+    oidc_audience: str = "hdw-api"
+    statement_timeout_ms: int = 30_000
+    consent_cache_ttl_s: int = 60
+    kpi_cache_ttl_s: int = 60
+    catalogue_refresh_s: int = 300
+
+
+@lru_cache
+def settings() -> Settings:
+    return Settings()

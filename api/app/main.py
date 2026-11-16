@@ -1,0 +1,458 @@
+"""Health Data Warehouse Data API.
+
+Every data request follows the same path:
+  authenticate -> OPA decision (fail closed) -> query under row-level security -> apply masks -> AuditEvent (fail closed) -> respond.
+"""
+import asyncio
+import base64
+import hashlib
+import json
+import time
+import uuid
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from urllib.parse import urlencode
+
+import redis.asyncio as redis
+from cryptography.fernet import Fernet, InvalidToken
+from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import JSONResponse, Response
+
+from . import fhir
+from .audit import AuditLog
+from .auth import Authenticator, Subject
+from .config import settings
+from .db import Database, Dataset, quote_ident
+from .errors import ApiError
+from .masking import filter_allowed, select_expressions
+from .metrics import LATENCY, REQUESTS, render
+from .policy import Policy
+
+FHIR_JSON = "application/fhir+json"
+RESERVED = {"columns", "limit", "after"}
+OPS = {"gte": ">=", "lte": "<=", "gt": ">", "lt": "<"}
+
+
+@dataclass
+class Ctx:
+    subject: Subject | None
+    purpose: str | None
+    request_id: str
+    client_ip: str | None
+    method: str
+    path: str
+
+
+class Denied(ApiError):
+    def __init__(self, reasons: list[str]):
+        super().__init__(403, "forbidden", "Access denied by policy.")
+        self.reasons = reasons
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    s = settings()
+    app.state.db = Database(s)
+    app.state.policy = Policy(s)
+    app.state.audit = AuditLog(s)
+    app.state.cache = redis.from_url(s.valkey_url, decode_responses=True)
+    app.state.auth = Authenticator(s)
+    secret = (s.dev_jwt_secret or "") + ":cursor"
+    app.state.cursor = Fernet(base64.urlsafe_b64encode(hashlib.sha256(secret.encode()).digest()))
+    for attempt in range(30):  # dependencies may still be starting
+        try:
+            await app.state.db.start()
+            await app.state.audit.start()
+            break
+        except Exception:
+            if attempt == 29:
+                raise
+            await asyncio.sleep(2)
+    yield
+    await app.state.audit.close()
+    await app.state.policy.close()
+    await app.state.db.close()
+    await app.state.cache.aclose()
+
+
+app = FastAPI(title="Health Data Warehouse API", version="0.1.0", lifespan=lifespan,
+              description="FHIR R4 facade and governed dataset access. Every call is policy-checked and audited.")
+
+
+@app.middleware("http")
+async def measure(request: Request, call_next):
+    started, status = time.perf_counter(), 500
+    try:
+        response = await call_next(request)
+        status = response.status_code
+        return response
+    finally:
+        route = request.scope.get("route")
+        path = getattr(route, "path", "unmatched")  # the route template keeps label cardinality low
+        if path not in ("/metrics", "/health"):
+            REQUESTS.labels(path, request.method, str(status)).inc()
+            LATENCY.labels(path).observe(time.perf_counter() - started)
+
+
+@app.get("/metrics", include_in_schema=False)
+async def metrics():
+    body, content_type = render()
+    return Response(body, media_type=content_type)
+
+
+# Shared request handling -------------------------------------------------------------------------
+async def context(request: Request) -> Ctx:
+    fwd = request.headers.get("x-forwarded-for")
+    ctx = Ctx(None, request.headers.get("x-purpose-of-use"), request.headers.get("x-request-id") or str(uuid.uuid4()),
+              fwd.split(",")[0].strip() if fwd else (request.client.host if request.client else None),
+              request.method, request.url.path)
+    request.state.ctx = ctx
+    ctx.subject = await request.app.state.auth.subject(request)
+    return ctx
+
+
+async def audit(request: Request, ctx: Ctx, outcome: str, *, kind=None, rtype=None, decision=None, patient=None,
+                count=None, reasons=None):
+    s = ctx.subject
+    await request.app.state.audit.record(
+        action="R" if ctx.method == "GET" and count in (0, 1) and patient else "E",
+        outcome=outcome, subject_id=s.id if s else None, subject_roles=s.roles if s else None,
+        org_id=s.org_id if s else None, purpose=ctx.purpose, client_ip=ctx.client_ip, method=ctx.method, path=ctx.path,
+        resource_kind=kind, resource_type=rtype, patient_id=patient, record_count=count,
+        access_level=(decision or {}).get("level"), alerts=(decision or {}).get("alerts") or None,
+        reasons=reasons or (decision or {}).get("reasons"), request_id=ctx.request_id)
+
+
+async def authorize(request: Request, ctx: Ctx, *, kind: str, rtype: str, domains: list[str], action: str,
+                    patient: str | None = None, labels: dict | None = None) -> dict:
+    resource = {"kind": kind, "type": rtype, "domains": domains}
+    inp = {"subject": ctx.subject.for_policy(), "action": action, "purpose": ctx.purpose, "resource": resource}
+    if patient:
+        resource["patient"] = patient
+        inp["consents"] = await request.app.state.db.consents(patient, request.app.state.cache)
+    if labels:
+        resource["labels"] = labels
+    decision = await request.app.state.policy.decide(inp)
+    if not decision.get("allow"):
+        await audit(request, ctx, "denied", kind=kind, rtype=rtype, decision=decision, patient=patient)
+        raise Denied(decision.get("reasons") or [])
+    return decision
+
+
+def respond(content, status=200, media_type="application/json"):
+    return JSONResponse(jsonable_encoder(content), status_code=status, media_type=media_type)
+
+
+@app.exception_handler(ApiError)
+async def api_error(request: Request, exc: ApiError):
+    reasons = getattr(exc, "reasons", None)
+    ctx = getattr(request.state, "ctx", None)
+    if exc.status == 401 and ctx is not None:  # record failed sign-ins too; a failure here must not hide the 401
+        try:
+            await audit(request, ctx, "denied", reasons=[exc.message])
+        except ApiError:
+            pass
+    if request.url.path.startswith("/fhir"):
+        code = {401: "login", 403: "forbidden", 404: "not-found", 400: "invalid"}.get(exc.status, "exception")
+        issues = [{"severity": "error", "code": code, "diagnostics": exc.message}]
+        issues += [{"severity": "information", "code": "informational", "diagnostics": r} for r in reasons or []]
+        return respond({"resourceType": "OperationOutcome", "issue": issues}, exc.status, FHIR_JSON)
+    body = {"error": exc.code, "message": exc.message}
+    if reasons:
+        body["reasons"] = reasons
+    return respond(body, exc.status)
+
+
+def encode_cursor(request: Request, values: list) -> str:
+    return request.app.state.cursor.encrypt(json.dumps(jsonable_encoder(values)).encode()).decode()
+
+
+def decode_cursor(request: Request, token: str) -> list:
+    try:
+        return json.loads(request.app.state.cursor.decrypt(token.encode()))
+    except (InvalidToken, ValueError):
+        raise ApiError(400, "invalid-cursor", "The paging cursor is not valid.") from None
+
+
+def next_url(request: Request, cursor: str, key: str) -> str:
+    params = [(k, v) for k, v in request.query_params.multi_items() if k != key] + [(key, cursor)]
+    return f"{request.url.path}?{urlencode(params)}"
+
+
+# Health and metadata -----------------------------------------------------------------------------
+@app.get("/health", tags=["meta"])
+async def health(request: Request):
+    db_ok = await request.app.state.db.ping()
+    try:
+        await request.app.state.policy.decide({}, count=False)
+        opa_ok = True
+    except ApiError:
+        opa_ok = False
+    ok = db_ok and opa_ok
+    return respond({"status": "ok" if ok else "degraded", "database": db_ok, "policy": opa_ok}, 200 if ok else 503)
+
+
+@app.get("/fhir/metadata", tags=["fhir"])
+async def metadata(request: Request):
+    return respond(fhir.capability_statement(str(request.base_url) + "fhir"), media_type=FHIR_JSON)
+
+
+# FHIR --------------------------------------------------------------------------------------------
+def _strip_ref(value: str, prefix: str) -> str:
+    return value.split("/", 1)[1] if value.startswith(prefix + "/") else value
+
+
+@app.get("/fhir/{rtype}", tags=["fhir"])
+async def fhir_search(rtype: str, request: Request):
+    ctx = await context(request)
+    t = fhir.FHIR_TYPES.get(rtype)
+    if t is None:
+        raise ApiError(404, "not-found", f"Resource type {rtype} is not supported.")
+    q = request.query_params
+    p = {k: q[k] for k in q}
+    if rtype == "Encounter" and p.get("class") not in (None, "IMP", "AMB"):
+        raise ApiError(400, "invalid", "class must be IMP or AMB.")
+    try:
+        count = max(1, min(int(p.get("_count", 50)), 100))
+    except ValueError:
+        raise ApiError(400, "invalid", "_count must be a number.") from None
+    patient = unquote_id(_strip_ref(p["patient"], "Patient")) if "patient" in p else (
+        unquote_id(p["_id"]) if rtype == "Patient" and "_id" in p else None)
+
+    decision = await authorize(request, ctx, kind="fhir", rtype=rtype, domains=t.domains(p), action="search", patient=patient)
+    mask = set(decision.get("mask_tags") or [])
+    if patient and "patient_id" in mask:
+        raise ApiError(400, "invalid", "Patient filters are not available at de-identified access.")
+
+    where, args = [], []
+    for name, col in t.params.items():
+        if name in p:
+            v = p[name]
+            v = unquote_id(_strip_ref(v, {"patient": "Patient", "encounter": "Encounter"}.get(name, ""))) if name in fhir.ID_PARAMS else v
+            args.append(v)
+            where.append(f"t.{col} = ${len(args)}")
+    if t.date_param and t.date_param[0] in q:
+        try:
+            conds = fhir.date_conditions(q.getlist(t.date_param[0]))
+        except ValueError as e:
+            raise ApiError(400, "invalid", str(e)) from None
+        for op, val in conds:
+            args.append(val)
+            where.append(f"t.{t.date_param[1]} {op} (${len(args)}::text)::timestamptz")
+    if "_cursor" in p:
+        args.append(decode_cursor(request, p["_cursor"])[0])
+        where.append(f"t.id > ${len(args)}")
+
+    join = "" if rtype == "Patient" else ", p.research_id FROM {src} t LEFT JOIN core.patient p ON p.patient_id = t.patient_id"
+    src = t.sql(p)
+    sql = (f"SELECT t.* FROM {src} t" if rtype == "Patient" else "SELECT t.*" + join.format(src=src)) \
+        + f" WHERE {' AND '.join(where) or 'true'} ORDER BY t.id LIMIT {count + 1}"
+    async with request.app.state.db.governed(decision.get("row_filter"), ctx.subject) as conn:
+        rows = await conn.fetch(sql, *args)
+    more = len(rows) > count
+    rows = rows[:count]
+    entries = [{"fullUrl": f"{request.base_url}fhir/{rtype}/{res['id']}", "resource": res, "search": {"mode": "match"}}
+               for res in (t.mapper(dict(r), mask) for r in rows)]
+    links = [{"relation": "self", "url": str(request.url)}]
+    if more:
+        links.append({"relation": "next", "url": str(request.base_url)[:-1] + next_url(request, encode_cursor(request, [rows[-1]["id"]]), "_cursor")})
+    await audit(request, ctx, "success", kind="fhir", rtype=rtype, decision=decision, patient=patient, count=len(entries))
+    return respond({"resourceType": "Bundle", "type": "searchset", "link": links, "entry": entries}, media_type=FHIR_JSON)
+
+
+def unquote_id(v: str) -> str:
+    return fhir.unfid(v)
+
+
+@app.get("/fhir/{rtype}/{rid}", tags=["fhir"])
+async def fhir_read(rtype: str, rid: str, request: Request):
+    ctx = await context(request)
+    t = fhir.FHIR_TYPES.get(rtype)
+    if t is None:
+        raise ApiError(404, "not-found", f"Resource type {rtype} is not supported.")
+    domains = t.domains({})
+    first = await authorize(request, ctx, kind="fhir", rtype=rtype, domains=domains, action="read")
+    mask = set(first.get("mask_tags") or [])
+    rf = dict(first.get("row_filter") or {})
+    if ctx.purpose == "ETREAT":
+        rf["break_glass"] = True  # the second decision below confirms or refuses the override
+    src = t.sql({})
+    id_col = "t.research_id" if rtype == "Patient" and "patient_id" in mask else "t.id"
+    sql = (f"SELECT t.* FROM {src} t" if rtype == "Patient"
+           else f"SELECT t.*, p.research_id FROM {src} t LEFT JOIN core.patient p ON p.patient_id = t.patient_id") \
+        + f" WHERE {id_col} = $1"
+    async with request.app.state.db.governed(rf, ctx.subject) as conn:
+        row = await conn.fetchrow(sql, fhir.unfid(rid))
+    if row is None:
+        await audit(request, ctx, "success", kind="fhir", rtype=rtype, decision=first, count=0)
+        raise ApiError(404, "not-found", f"{rtype}/{rid} was not found or is not visible to you.")
+    r = dict(row)
+    labels = {"confidentiality": r["confidentiality"], "sensitivity": list(r.get("sensitivity") or [])} if "confidentiality" in r else None
+    decision = await authorize(request, ctx, kind="fhir", rtype=rtype, domains=domains, action="read",
+                               patient=r.get("patient_id"), labels=labels)
+    mask = set(decision.get("mask_tags") or [])
+    resource = t.mapper(r, mask)
+    await audit(request, ctx, "success", kind="fhir", rtype=rtype, decision=decision, patient=r.get("patient_id"), count=1)
+    return respond(resource, media_type=FHIR_JSON)
+
+
+# Datasets ----------------------------------------------------------------------------------------
+async def _dataset(request: Request, name: str) -> Dataset:
+    db = request.app.state.db
+    await db.refresh_catalogue()
+    ds = db.catalogue.get(name)
+    if ds is None:
+        await db.refresh_catalogue(force=True)
+        ds = db.catalogue.get(name)
+    if ds is None:
+        raise ApiError(404, "not-found", f"Dataset {name} does not exist or is not published.")
+    return ds
+
+
+@app.get("/api/v1/catalog", tags=["datasets"])
+async def catalog(request: Request):
+    ctx = await context(request)
+    db = request.app.state.db
+    await db.refresh_catalogue()
+    datasets = list(db.catalogue.values())
+    sub = ctx.subject.for_policy()
+    decisions = await asyncio.gather(*(request.app.state.policy.decide({
+        "subject": sub, "action": "search", "purpose": ctx.purpose,
+        "resource": {"kind": d.kind, "type": d.name, "domains": d.policy_domains}}) for d in datasets))
+    out = []
+    for d, dec in zip(datasets, decisions):
+        if not dec.get("allow"):
+            continue
+        mask = set(dec.get("mask_tags") or [])
+        cols = [c for c, m in d.columns.items() if not (m["pii_tag"] in mask and m["pii_tag"] not in ("birth_date", "patient_id"))]
+        out.append({"dataset": d.name, "kind": d.kind, "access_level": dec.get("level"), "columns": cols,
+                    "filterable": [c for c in d.filterable if filter_allowed(d.columns, c, mask)],
+                    "time_column": d.time_column, "max_page_size": d.max_page_size})
+    await audit(request, ctx, "success", kind="catalog", rtype="catalog", count=len(out))
+    return respond({"purpose": ctx.purpose, "datasets": out})
+
+
+@app.get("/api/v1/datasets/{schema}/{table}", tags=["datasets"])
+async def dataset_rows(schema: str, table: str, request: Request):
+    ctx = await context(request)
+    ds = await _dataset(request, f"{schema}.{table}")
+    q = request.query_params
+    filters = [(k, v) for k, v in q.multi_items() if k not in RESERVED]
+    patient = next((v for k, v in filters if k == "patient_id"), None)
+    decision = await authorize(request, ctx, kind=ds.kind, rtype=ds.name, domains=ds.policy_domains, action="search",
+                               patient=patient if ds.kind == "dataset" else None)
+    mask = set(decision.get("mask_tags") or [])
+
+    wanted = [c.strip() for c in q["columns"].split(",")] if q.get("columns") else list(ds.columns)
+    unknown = [c for c in wanted if c not in ds.columns]
+    if unknown:
+        raise ApiError(400, "invalid", f"Unknown columns: {', '.join(unknown)}.")
+    exprs, removed = select_expressions(ds.columns, wanted, mask, quote_ident)
+    keys = ds.key_columns or list(ds.columns)[:1]
+    exprs += [f"t.{quote_ident(k)} AS __k{i}" for i, k in enumerate(keys)]
+
+    where, args = [], []
+    for k, v in filters:
+        col, _, op = k.partition("__")
+        if col not in ds.filterable or not filter_allowed(ds.columns, col, mask) or (op and op not in OPS):
+            raise ApiError(400, "invalid", f"{k} is not a filter you can use on {ds.name}.")
+        args.append(v)
+        where.append(f"t.{quote_ident(col)} {OPS.get(op, '=')} (${len(args)}::text)::{ds.columns[col]['type']}")
+    if q.get("after"):
+        values = decode_cursor(request, q["after"])
+        lhs, rhs = [], []
+        for k, v in zip(keys, values):
+            args.append(None if v is None else str(v))
+            lhs.append(f"t.{quote_ident(k)}")
+            rhs.append(f"(${len(args)}::text)::{ds.columns[k]['type']}")
+        where.append(f"({', '.join(lhs)}) > ({', '.join(rhs)})")
+    try:
+        limit = max(1, min(int(q.get("limit", 100)), ds.max_page_size))
+    except ValueError:
+        raise ApiError(400, "invalid", "limit must be a number.") from None
+
+    sql = (f"SELECT {', '.join(exprs)} FROM {quote_ident(schema)}.{quote_ident(table)} t "
+           f"WHERE {' AND '.join(where) or 'true'} ORDER BY {', '.join('t.' + quote_ident(k) for k in keys)} LIMIT {limit + 1}")
+    async with request.app.state.db.governed(decision.get("row_filter"), ctx.subject) as conn:
+        rows = await conn.fetch(sql, *args)
+    more = len(rows) > limit
+    rows = rows[:limit]
+    out = [{k: v for k, v in dict(r).items() if not k.startswith("__k")} for r in rows]
+    nxt = next_url(request, encode_cursor(request, [rows[-1][f"__k{i}"] for i in range(len(keys))]), "after") if more else None
+    await audit(request, ctx, "success", kind=ds.kind, rtype=ds.name, decision=decision, patient=patient, count=len(out))
+    return respond({"dataset": ds.name, "access_level": decision.get("level"), "masked_columns": removed,
+                    "count": len(out), "next": nxt, "rows": out})
+
+
+KPIS = {
+    "inpatient": ("clinical_inpatient", """
+        SELECT month, sum(admissions) AS admissions, sum(discharges) AS discharges,
+               round(avg(avg_length_of_stay_days), 2) AS avg_length_of_stay_days,
+               round(sum(readmission_rate_pct * admissions) / nullif(sum(admissions) FILTER (WHERE readmission_rate_pct IS NOT NULL), 0), 1) AS readmission_rate_pct
+          FROM mart.inpatient_monthly GROUP BY month"""),
+    "outpatient": ("clinical_outpatient", """
+        SELECT month, sum(visits_scheduled) AS visits_scheduled, sum(visits_completed) AS visits_completed,
+               sum(no_shows) AS no_shows,
+               round(sum(no_show_rate_pct * visits_due) / nullif(sum(visits_due) FILTER (WHERE no_show_rate_pct IS NOT NULL), 0), 1) AS no_show_rate_pct
+          FROM mart.outpatient_monthly GROUP BY month"""),
+    "claims": ("claims", """
+        SELECT month, sum(claims) AS claims, sum(claims_denied) AS claims_denied,
+               round(sum(denial_rate_pct * claims) / nullif(sum(claims) FILTER (WHERE denial_rate_pct IS NOT NULL), 0), 1) AS denial_rate_pct,
+               sum(billed) AS billed, sum(approved) AS approved, sum(paid) AS paid
+          FROM mart.claims_monthly GROUP BY month"""),
+    "finance": ("finance", """
+        SELECT month, sum(revenue) AS revenue, sum(expenses) AS expenses, sum(net) AS net,
+               sum(budget_revenue) AS budget_revenue, sum(budget_expenses) AS budget_expenses, sum(collections) AS collections
+          FROM mart.finance_monthly GROUP BY month"""),
+    "sales": ("sales", """
+        SELECT month, sum(orders) AS orders, sum(units) AS units, sum(revenue) AS revenue
+          FROM mart.sales_monthly GROUP BY month"""),
+    "procurement": ("procurement", """
+        SELECT month, sum(purchase_orders) AS purchase_orders, sum(spend) AS spend,
+               round(avg(avg_lead_time_days), 1) AS avg_lead_time_days
+          FROM mart.procurement_monthly GROUP BY month"""),
+}
+
+
+@app.get("/api/v1/kpis/{area}", tags=["datasets"])
+async def kpis(area: str, request: Request):
+    ctx = await context(request)
+    if area not in KPIS:
+        raise ApiError(404, "not-found", f"No KPIs for {area}. Choose one of: {', '.join(KPIS)}.")
+    domain, sql = KPIS[area]
+    decision = await authorize(request, ctx, kind="aggregate", rtype=f"kpi.{area}", domains=[domain], action="search")
+    cache = request.app.state.cache
+    key = f"kpi:{area}"
+    cached = await cache.get(key)
+    if cached is None:
+        async with request.app.state.db.pool.acquire() as conn:
+            rows = await conn.fetch(f"SELECT * FROM ({sql}) k WHERE month >= date_trunc('month', now()) - interval '12 months' ORDER BY month")
+        cached = json.dumps(jsonable_encoder([dict(r) for r in rows]))
+        await cache.set(key, cached, ex=settings().kpi_cache_ttl_s)
+    data = json.loads(cached)
+    await audit(request, ctx, "success", kind="aggregate", rtype=f"kpi.{area}", decision=decision, count=len(data))
+    return respond({"area": area, "months": data})
+
+
+@app.get("/api/v1/audit", tags=["audit"])
+async def audit_search(request: Request):
+    ctx = await context(request)
+    decision = await authorize(request, ctx, kind="audit", rtype="AuditEvent", domains=["audit"], action="search")
+    q = request.query_params
+    where, args = [], []
+    for col in ("subject_id", "patient_id", "outcome", "purpose"):
+        if q.get(col):
+            args.append(q[col])
+            where.append(f"{col} = ${len(args)}")
+    if q.get("alerts"):
+        args.append(f"%{q['alerts']}%")
+        where.append(f"alerts LIKE ${len(args)}")
+    args.append(q.get("since") or "1970-01-01")
+    where.append(f"recorded_at >= (${len(args)}::text)::timestamptz")
+    limit = max(1, min(int(q.get("limit", 100)), 500))
+    async with request.app.state.db.pool.acquire() as conn:
+        rows = await conn.fetch(f"SELECT * FROM audit.audit_event WHERE {' AND '.join(where)} ORDER BY recorded_at DESC LIMIT {limit}", *args)
+    out = [dict(r) for r in rows]
+    await audit(request, ctx, "success", kind="audit", rtype="AuditEvent", decision=decision, count=len(out))
+    return respond({"count": len(out), "events": out})

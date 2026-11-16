@@ -1,0 +1,18 @@
+{
+  "connector.class": "io.debezium.connector.jdbc.JdbcSinkConnector",
+  "topics.regex": "src\\.(ehr|billing|erp)\\..*",
+  "connection.url": "jdbc:postgresql://warehouse:5432/hdw",
+  "connection.username": "hdw_loader",
+  "connection.password": "${env:HDW_LOADER_PASSWORD}",
+  "insert.mode": "upsert",
+  "delete.enabled": "true",
+  "primary.key.mode": "record_key",
+  "schema.evolution": "basic",
+  "transforms": "route",
+  "transforms.route.type": "org.apache.kafka.connect.transforms.RegexRouter",
+  "transforms.route.regex": "src\\.([^.]+)\\.(.+)",
+  "transforms.route.replacement": "$1_$2",
+  "collection.name.format": "staging.${topic}",
+  "tasks.max": "1",
+  "consumer.override.metadata.max.age.ms": "30000"
+}

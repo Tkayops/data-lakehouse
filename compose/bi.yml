@@ -1,0 +1,68 @@
+# BI profile: Apache Superset with Keycloak login, metadata on meta-db and caches on Valkey.
+#
+# Included from ../docker-compose.yml with a top-level `include:`. Relative paths resolve against
+# this file's directory (compose/). meta-db is defined in identity.yml; valkey and warehouse are
+# in the core profile and Keycloak in the identity profile, so run with e.g.
+# COMPOSE_PROFILES=core,identity,bi.
+#
+# Every secret has a DEV ONLY default. See bi/superset/README.md.
+
+services:
+  superset:
+    build:
+      context: ../bi/superset
+    image: hdw/superset:6.1.0-oidc
+    profiles: [bi]
+    restart: unless-stopped
+    command:
+      - bash
+      - -c
+      - |
+        set -euo pipefail
+        superset db upgrade
+        superset init
+        python /app/pythonpath/bootstrap.py
+        python /app/pythonpath/dashboards.py
+        exec /app/docker/entrypoints/run-server.sh
+    environment:
+      SUPERSET_CONFIG_PATH: /app/pythonpath/superset_config.py
+      SUPERSET_SECRET_KEY: ${SUPERSET_SECRET_KEY:-superset-secret-key-dev-only-change-me}
+      SUPERSET_META_DB_HOST: meta-db
+      SUPERSET_META_DB_PORT: "5432"
+      SUPERSET_META_DB_NAME: superset
+      SUPERSET_META_DB_USER: superset
+      SUPERSET_META_DB_PASSWORD: ${SUPERSET_DB_PASSWORD:-superset-dev-only}
+      SUPERSET_CACHE_REDIS_URL: ${HDW_SUPERSET_CACHE_REDIS_URL:-redis://valkey:6379/1}
+      KEYCLOAK_PUBLIC_URL: ${HDW_KEYCLOAK_PUBLIC_URL:-http://localhost:8080}
+      KEYCLOAK_INTERNAL_URL: http://keycloak:8080
+      KEYCLOAK_REALM: hdw
+      SUPERSET_OIDC_CLIENT_ID: superset
+      SUPERSET_OIDC_CLIENT_SECRET: ${SUPERSET_OAUTH_CLIENT_SECRET:-superset-oidc-dev-only}
+      # http in dev; set to true behind TLS.
+      SUPERSET_SESSION_COOKIE_SECURE: ${HDW_SUPERSET_SESSION_COOKIE_SECURE:-false}
+      # Optional: when set, bootstrap.py registers the warehouse connection as the hdw_bi login
+      # (mart schema only). Same variable db/migrate.sh uses to set that login's password.
+      HDW_BI_PASSWORD: ${HDW_BI_PASSWORD:-}
+      SERVER_WORKER_AMOUNT: "2"
+    volumes:
+      - ../bi/superset:/app/pythonpath:ro
+    ports:
+      - "${HDW_BIND_ADDR:-127.0.0.1}:8088:8088"
+    depends_on:
+      meta-db:
+        condition: service_healthy
+      valkey:
+        # valkey is in the core profile; required: false lets `--profile bi` validate on its own.
+        condition: service_started
+        required: false
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8088/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 180s
+    networks: [hdw]
+
+networks:
+  hdw:
+    name: hdw

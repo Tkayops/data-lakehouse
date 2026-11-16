@@ -1,0 +1,863 @@
+{
+  "realm": "hdw",
+  "displayName": "Health Data Warehouse",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "resetPasswordAllowed": false,
+  "editUsernameAllowed": false,
+  "rememberMe": false,
+  "verifyEmail": false,
+  "bruteForceProtected": true,
+  "permanentLockout": false,
+  "failureFactor": 5,
+  "waitIncrementSeconds": 60,
+  "maxFailureWaitSeconds": 900,
+  "minimumQuickLoginWaitSeconds": 60,
+  "quickLoginCheckMilliSeconds": 1000,
+  "maxDeltaTimeSeconds": 43200,
+  "passwordPolicy": "length(14) and notUsername and notEmail",
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 1800,
+  "ssoSessionMaxLifespan": 36000,
+  "revokeRefreshToken": true,
+  "refreshTokenMaxReuse": 0,
+  "eventsEnabled": true,
+  "eventsExpiration": 2592000,
+  "adminEventsEnabled": true,
+  "adminEventsDetailsEnabled": false,
+  "attributes": {
+    "CreateDefaultClientScopes": "true"
+  },
+  "roles": {
+    "realm": [
+      {
+        "name": "clinician",
+        "description": "Treating clinician: patient-level clinical data for the care team / facility",
+        "composite": false,
+        "clientRole": false
+      },
+      {
+        "name": "claims_officer",
+        "description": "Processes coverage, claims and remittances",
+        "composite": false,
+        "clientRole": false
+      },
+      {
+        "name": "finance_analyst",
+        "description": "Finance reporting: accounts, invoices, payments, GL, budgets",
+        "composite": false,
+        "clientRole": false
+      },
+      {
+        "name": "sales_analyst",
+        "description": "Sales reporting: customers, packages, orders",
+        "composite": false,
+        "clientRole": false
+      },
+      {
+        "name": "procurement_officer",
+        "description": "Procurement: suppliers, purchase orders, receipts, stock",
+        "composite": false,
+        "clientRole": false
+      },
+      {
+        "name": "executive",
+        "description": "Executive dashboards (aggregate / de-identified data)",
+        "composite": false,
+        "clientRole": false
+      },
+      {
+        "name": "data_scientist",
+        "description": "De-identified research extracts",
+        "composite": false,
+        "clientRole": false
+      },
+      {
+        "name": "partner",
+        "description": "External partner organisation (e.g. HIE); consent-gated access via org_id",
+        "composite": false,
+        "clientRole": false
+      },
+      {
+        "name": "auditor",
+        "description": "Reads the audit trail (AuditEvent, Provenance)",
+        "composite": false,
+        "clientRole": false
+      },
+      {
+        "name": "data_engineer",
+        "description": "Operates the pipeline and platform tooling",
+        "composite": false,
+        "clientRole": false
+      }
+    ]
+  },
+  "clientScopes": [
+    {
+      "name": "hdw-api-claims",
+      "description": "Adds the hdw-api audience and the HDW access attributes (facility_ids, clearance, sensitivity, org_id) to access tokens",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "false",
+        "display.on.consent.screen": "false"
+      },
+      "protocolMappers": [
+        {
+          "name": "audience hdw-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.client.audience": "hdw-api",
+            "access.token.claim": "true",
+            "introspection.token.claim": "true",
+            "id.token.claim": "false",
+            "lightweight.claim": "false"
+          }
+        },
+        {
+          "name": "facility_ids",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.attribute": "facility_ids",
+            "claim.name": "facility_ids",
+            "jsonType.label": "String",
+            "multivalued": "true",
+            "aggregate.attrs": "false",
+            "access.token.claim": "true",
+            "introspection.token.claim": "true",
+            "userinfo.token.claim": "true",
+            "id.token.claim": "false",
+            "lightweight.claim": "false"
+          }
+        },
+        {
+          "name": "clearance",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.attribute": "clearance",
+            "claim.name": "clearance",
+            "jsonType.label": "String",
+            "multivalued": "false",
+            "aggregate.attrs": "false",
+            "access.token.claim": "true",
+            "introspection.token.claim": "true",
+            "userinfo.token.claim": "true",
+            "id.token.claim": "false",
+            "lightweight.claim": "false"
+          }
+        },
+        {
+          "name": "sensitivity",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.attribute": "sensitivity",
+            "claim.name": "sensitivity",
+            "jsonType.label": "String",
+            "multivalued": "true",
+            "aggregate.attrs": "false",
+            "access.token.claim": "true",
+            "introspection.token.claim": "true",
+            "userinfo.token.claim": "true",
+            "id.token.claim": "false",
+            "lightweight.claim": "false"
+          }
+        },
+        {
+          "name": "org_id",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.attribute": "org_id",
+            "claim.name": "org_id",
+            "jsonType.label": "String",
+            "multivalued": "false",
+            "aggregate.attrs": "false",
+            "access.token.claim": "true",
+            "introspection.token.claim": "true",
+            "userinfo.token.claim": "true",
+            "id.token.claim": "false",
+            "lightweight.claim": "false"
+          }
+        }
+      ]
+    },
+    {
+      "name": "user/*.rs",
+      "description": "SMART v2: read and search every FHIR resource type the user is permitted to see",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "SMART v2: read and search every FHIR resource type the user is permitted to see"
+      }
+    },
+    {
+      "name": "user/Patient.rs",
+      "description": "SMART v2: read and search Patient",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "SMART v2: read and search Patient"
+      }
+    },
+    {
+      "name": "user/Encounter.rs",
+      "description": "SMART v2: read and search Encounter",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "SMART v2: read and search Encounter"
+      }
+    },
+    {
+      "name": "user/Condition.rs",
+      "description": "SMART v2: read and search Condition",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "SMART v2: read and search Condition"
+      }
+    },
+    {
+      "name": "user/Claim.rs",
+      "description": "SMART v2: read and search Claim",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "SMART v2: read and search Claim"
+      }
+    },
+    {
+      "name": "user/Coverage.rs",
+      "description": "SMART v2: read and search Coverage",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "SMART v2: read and search Coverage"
+      }
+    },
+    {
+      "name": "user/Invoice.rs",
+      "description": "SMART v2: read and search Invoice",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "SMART v2: read and search Invoice"
+      }
+    },
+    {
+      "name": "user/SupplyRequest.rs",
+      "description": "SMART v2: read and search SupplyRequest",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "SMART v2: read and search SupplyRequest"
+      }
+    },
+    {
+      "name": "hdw/*.read",
+      "description": "Read every /api/v1 dataset the user's roles permit",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "Read every /api/v1 dataset the user's roles permit"
+      }
+    },
+    {
+      "name": "hdw/staging.read",
+      "description": "Read /api/v1 datasets in the staging schema",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "Read /api/v1 datasets in the staging schema"
+      }
+    },
+    {
+      "name": "hdw/core.read",
+      "description": "Read /api/v1 datasets in the core schema",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "Read /api/v1 datasets in the core schema"
+      }
+    },
+    {
+      "name": "hdw/clinical_inpatient.read",
+      "description": "Read /api/v1 datasets in the clinical_inpatient schema",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "Read /api/v1 datasets in the clinical_inpatient schema"
+      }
+    },
+    {
+      "name": "hdw/clinical_outpatient.read",
+      "description": "Read /api/v1 datasets in the clinical_outpatient schema",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "Read /api/v1 datasets in the clinical_outpatient schema"
+      }
+    },
+    {
+      "name": "hdw/finance.read",
+      "description": "Read /api/v1 datasets in the finance schema",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "Read /api/v1 datasets in the finance schema"
+      }
+    },
+    {
+      "name": "hdw/sales.read",
+      "description": "Read /api/v1 datasets in the sales schema",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "Read /api/v1 datasets in the sales schema"
+      }
+    },
+    {
+      "name": "hdw/claims.read",
+      "description": "Read /api/v1 datasets in the claims schema",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "Read /api/v1 datasets in the claims schema"
+      }
+    },
+    {
+      "name": "hdw/procurement.read",
+      "description": "Read /api/v1 datasets in the procurement schema",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "Read /api/v1 datasets in the procurement schema"
+      }
+    },
+    {
+      "name": "hdw/mart.read",
+      "description": "Read /api/v1 datasets in the mart schema",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "Read /api/v1 datasets in the mart schema"
+      }
+    },
+    {
+      "name": "hdw/governance.read",
+      "description": "Read /api/v1 datasets in the governance schema",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "Read /api/v1 datasets in the governance schema"
+      }
+    },
+    {
+      "name": "hdw/audit.read",
+      "description": "Read the audit trail (audit endpoint)",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "Read the audit trail (audit endpoint)"
+      }
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "hdw-api",
+      "name": "HDW Data API",
+      "description": "Resource server for /fhir and /api. Used only as the access-token audience; it never logs anyone in.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "bearerOnly": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "frontchannelLogout": false,
+      "fullScopeAllowed": false,
+      "redirectUris": [],
+      "webOrigins": [],
+      "attributes": {
+        "oauth2.device.authorization.grant.enabled": "false",
+        "oidc.ciba.grant.enabled": "false"
+      }
+    },
+    {
+      "clientId": "hdw-portal",
+      "name": "HDW Portal",
+      "description": "Public browser client: Authorization Code + PKCE (S256). Direct access grants are enabled for DEV ONLY.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "bearerOnly": false,
+      "consentRequired": false,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": true,
+      "serviceAccountsEnabled": false,
+      "frontchannelLogout": true,
+      "fullScopeAllowed": true,
+      "redirectUris": [
+        "http://localhost:3000/*",
+        "http://localhost:5173/*",
+        "http://localhost:8000/*",
+        "http://localhost:9080/*"
+      ],
+      "webOrigins": [
+        "+"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:3000/*##http://localhost:5173/*##http://localhost:8000/*##http://localhost:9080/*",
+        "oauth2.device.authorization.grant.enabled": "false",
+        "oidc.ciba.grant.enabled": "false",
+        "use.refresh.tokens": "true"
+      },
+      "defaultClientScopes": [
+        "basic",
+        "profile",
+        "email",
+        "roles",
+        "web-origins",
+        "acr",
+        "hdw-api-claims"
+      ],
+      "optionalClientScopes": [
+        "user/*.rs",
+        "user/Patient.rs",
+        "user/Encounter.rs",
+        "user/Condition.rs",
+        "user/Claim.rs",
+        "user/Coverage.rs",
+        "user/Invoice.rs",
+        "user/SupplyRequest.rs",
+        "hdw/*.read",
+        "hdw/staging.read",
+        "hdw/core.read",
+        "hdw/clinical_inpatient.read",
+        "hdw/clinical_outpatient.read",
+        "hdw/finance.read",
+        "hdw/sales.read",
+        "hdw/claims.read",
+        "hdw/procurement.read",
+        "hdw/mart.read",
+        "hdw/governance.read",
+        "hdw/audit.read"
+      ]
+    },
+    {
+      "clientId": "superset",
+      "name": "Apache Superset",
+      "description": "Confidential client for Superset OAuth login (BI profile).",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "bearerOnly": false,
+      "consentRequired": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${SUPERSET_OAUTH_CLIENT_SECRET}",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "frontchannelLogout": true,
+      "fullScopeAllowed": true,
+      "redirectUris": [
+        "http://localhost:8088/oauth-authorized/keycloak"
+      ],
+      "webOrigins": [
+        "http://localhost:8088"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:8088/*",
+        "oauth2.device.authorization.grant.enabled": "false",
+        "oidc.ciba.grant.enabled": "false"
+      },
+      "defaultClientScopes": [
+        "basic",
+        "profile",
+        "email",
+        "roles",
+        "web-origins",
+        "acr"
+      ],
+      "optionalClientScopes": [],
+      "protocolMappers": [
+        {
+          "name": "realm roles (userinfo)",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "consentRequired": false,
+          "config": {
+            "claim.name": "realm_roles",
+            "jsonType.label": "String",
+            "multivalued": "true",
+            "userinfo.token.claim": "true",
+            "access.token.claim": "false",
+            "id.token.claim": "false",
+            "introspection.token.claim": "false"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "jupyterhub",
+      "name": "JupyterHub (data science workbench)",
+      "description": "Confidential client for Superset OAuth login (BI profile).",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "bearerOnly": false,
+      "consentRequired": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${JUPYTERHUB_OAUTH_CLIENT_SECRET}",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "frontchannelLogout": true,
+      "fullScopeAllowed": true,
+      "redirectUris": [
+        "http://localhost:8888/hub/oauth_callback"
+      ],
+      "webOrigins": [
+        "http://localhost:8888"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:8088/*",
+        "oauth2.device.authorization.grant.enabled": "false",
+        "oidc.ciba.grant.enabled": "false"
+      },
+      "defaultClientScopes": [
+        "basic",
+        "profile",
+        "email",
+        "roles",
+        "web-origins",
+        "acr"
+      ],
+      "optionalClientScopes": [],
+      "protocolMappers": [
+        {
+          "name": "realm roles (userinfo)",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "consentRequired": false,
+          "config": {
+            "claim.name": "realm_roles",
+            "jsonType.label": "String",
+            "multivalued": "true",
+            "userinfo.token.claim": "true",
+            "access.token.claim": "false",
+            "id.token.claim": "false",
+            "introspection.token.claim": "false"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "dev.clinician",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Dev",
+      "lastName": "Clinician",
+      "email": "dev.clinician@hdw.example",
+      "attributes": {
+        "facility_ids": [
+          "F001"
+        ],
+        "clearance": [
+          "R"
+        ]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${HDW_DEV_PASSWORD_CLINICIAN}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "clinician"
+      ],
+      "requiredActions": []
+    },
+    {
+      "username": "dev.claims_officer",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Dev",
+      "lastName": "Claims Officer",
+      "email": "dev.claims_officer@hdw.example",
+      "attributes": {
+        "facility_ids": [
+          "F001",
+          "F002"
+        ],
+        "clearance": [
+          "N"
+        ]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${HDW_DEV_PASSWORD_CLAIMS_OFFICER}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "claims_officer"
+      ],
+      "requiredActions": []
+    },
+    {
+      "username": "dev.finance_analyst",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Dev",
+      "lastName": "Finance Analyst",
+      "email": "dev.finance_analyst@hdw.example",
+      "attributes": {
+        "clearance": [
+          "N"
+        ]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${HDW_DEV_PASSWORD_FINANCE_ANALYST}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "finance_analyst"
+      ],
+      "requiredActions": []
+    },
+    {
+      "username": "dev.sales_analyst",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Dev",
+      "lastName": "Sales Analyst",
+      "email": "dev.sales_analyst@hdw.example",
+      "attributes": {
+        "clearance": [
+          "N"
+        ]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${HDW_DEV_PASSWORD_SALES_ANALYST}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "sales_analyst"
+      ],
+      "requiredActions": []
+    },
+    {
+      "username": "dev.procurement_officer",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Dev",
+      "lastName": "Procurement Officer",
+      "email": "dev.procurement_officer@hdw.example",
+      "attributes": {
+        "facility_ids": [
+          "F001"
+        ],
+        "clearance": [
+          "N"
+        ]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${HDW_DEV_PASSWORD_PROCUREMENT_OFFICER}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "procurement_officer"
+      ],
+      "requiredActions": []
+    },
+    {
+      "username": "dev.executive",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Dev",
+      "lastName": "Executive",
+      "email": "dev.executive@hdw.example",
+      "attributes": {
+        "clearance": [
+          "N"
+        ]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${HDW_DEV_PASSWORD_EXECUTIVE}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "executive"
+      ],
+      "requiredActions": []
+    },
+    {
+      "username": "dev.data_scientist",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Dev",
+      "lastName": "Data Scientist",
+      "email": "dev.data_scientist@hdw.example",
+      "attributes": {
+        "clearance": [
+          "N"
+        ]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${HDW_DEV_PASSWORD_DATA_SCIENTIST}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "data_scientist"
+      ],
+      "requiredActions": []
+    },
+    {
+      "username": "dev.partner",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Dev",
+      "lastName": "Partner",
+      "email": "dev.partner@hdw.example",
+      "attributes": {
+        "org_id": [
+          "ORG-HIE1"
+        ],
+        "clearance": [
+          "N"
+        ]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${HDW_DEV_PASSWORD_PARTNER}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "partner"
+      ],
+      "requiredActions": []
+    },
+    {
+      "username": "dev.auditor",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Dev",
+      "lastName": "Auditor",
+      "email": "dev.auditor@hdw.example",
+      "attributes": {
+        "clearance": [
+          "N"
+        ]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${HDW_DEV_PASSWORD_AUDITOR}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "auditor"
+      ],
+      "requiredActions": []
+    },
+    {
+      "username": "dev.data_engineer",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Dev",
+      "lastName": "Data Engineer",
+      "email": "dev.data_engineer@hdw.example",
+      "attributes": {
+        "clearance": [
+          "N"
+        ]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${HDW_DEV_PASSWORD_DATA_ENGINEER}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "data_engineer"
+      ],
+      "requiredActions": []
+    }
+  ],
+  "components": {
+    "org.keycloak.userprofile.UserProfileProvider": [
+      {
+        "providerId": "declarative-user-profile",
+        "subComponents": {},
+        "config": {
+          "kc.user.profile.config": [
+            "{\"attributes\":[{\"name\":\"username\",\"displayName\":\"${username}\",\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]},\"validations\":{\"length\":{\"min\":3,\"max\":255},\"username-prohibited-characters\":{},\"up-username-not-idn-homograph\":{}}},{\"name\":\"email\",\"displayName\":\"${email}\",\"required\":{\"roles\":[\"user\"]},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]},\"validations\":{\"email\":{},\"length\":{\"max\":255}}},{\"name\":\"firstName\",\"displayName\":\"${firstName}\",\"required\":{\"roles\":[\"user\"]},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]},\"validations\":{\"length\":{\"max\":255},\"person-name-prohibited-characters\":{}}},{\"name\":\"lastName\",\"displayName\":\"${lastName}\",\"required\":{\"roles\":[\"user\"]},\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]},\"validations\":{\"length\":{\"max\":255},\"person-name-prohibited-characters\":{}}},{\"name\":\"facility_ids\",\"displayName\":\"Facility IDs\",\"group\":\"hdw-access\",\"multivalued\":true,\"permissions\":{\"view\":[\"admin\"],\"edit\":[\"admin\"]},\"validations\":{\"pattern\":{\"pattern\":\"^F[0-9]{3,}$\",\"error-message\":\"Facility IDs look like F001\"}}},{\"name\":\"clearance\",\"displayName\":\"Confidentiality clearance (N, R or V)\",\"group\":\"hdw-access\",\"multivalued\":false,\"permissions\":{\"view\":[\"admin\"],\"edit\":[\"admin\"]},\"validations\":{\"options\":{\"options\":[\"N\",\"R\",\"V\"]}}},{\"name\":\"sensitivity\",\"displayName\":\"Sensitivity tags the user may see\",\"group\":\"hdw-access\",\"multivalued\":true,\"permissions\":{\"view\":[\"admin\"],\"edit\":[\"admin\"]},\"validations\":{\"pattern\":{\"pattern\":\"^[A-Z]{2,12}$\",\"error-message\":\"Sensitivity tags are upper-case codes such as PSY\"}}},{\"name\":\"org_id\",\"displayName\":\"Partner organisation ID\",\"group\":\"hdw-access\",\"multivalued\":false,\"permissions\":{\"view\":[\"admin\"],\"edit\":[\"admin\"]},\"validations\":{\"pattern\":{\"pattern\":\"^ORG-[A-Z0-9-]+$\",\"error-message\":\"Organisation IDs look like ORG-HIE1\"}}}],\"groups\":[{\"name\":\"user-metadata\",\"displayHeader\":\"User metadata\",\"displayDescription\":\"Attributes, which refer to user metadata\"},{\"name\":\"hdw-access\",\"displayHeader\":\"HDW access\",\"displayDescription\":\"Attributes the HDW API turns into row-level filters\"}]}"
+          ]
+        }
+      }
+    ]
+  }
+}

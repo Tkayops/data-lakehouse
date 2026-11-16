@@ -1,0 +1,29 @@
+# APISIX 3.19 node configuration: standalone, file-driven mode.
+# Routes live in apisix.yaml (same directory); there is no etcd and no Admin API.
+
+deployment:
+  role: data_plane
+  role_data_plane:
+    config_provider: yaml
+
+apisix:
+  node_listen:
+    - 9080
+  enable_ipv6: false
+  enable_server_tokens: false          # do not advertise the APISIX version
+  # Status API for container health checks: /status and /status/ready (loopback only).
+  status:
+    ip: 127.0.0.1
+    port: 7085
+
+nginx_config:
+  error_log_level: warn
+  # Environment variables referenced as ${{VAR}} in apisix.yaml must be exported to the workers.
+  envs:
+    - HDW_OIDC_ISSUER
+
+# Load only the plugins the routes use (explicit allow-list instead of APISIX's default set).
+plugins:
+  - request-id
+  - openid-connect
+  - limit-count

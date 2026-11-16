@@ -1,0 +1,1361 @@
+<title>Health Data Warehouse Architecture</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap">
+<style>
+/* Layout: engineering spec sheet. Sticky section index on the left, one reading column, wide figures and tables scroll inside their own frames on phones. */
+:root {
+  --bg: #F3F6F5;
+  --surface: #FFFFFF;
+  --tint: #E8EEEC;
+  --ink: #13201E;
+  --muted: #55665F;
+  --line: #D2DBD8;
+  --accent: #0C6670;
+  --accent-soft: #DCEDEE;
+  --fhir: #A8420E;
+  --fhir-soft: #FBE8DC;
+  --ok: #276F45;
+  --ok-soft: #DCEFE3;
+  --wait: #7F5C0C;
+  --wait-soft: #F6EBCD;
+  --crit: #A3261F;
+  --crit-soft: #F8E0DD;
+  --f-display: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --f-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0E1615; --surface: #15201E; --tint: #1C2927; --ink: #E2ECE9; --muted: #93A7A1; --line: #2A3B38;
+    --accent: #5BBCC5; --accent-soft: #143234; --fhir: #F2965F; --fhir-soft: #3A2316;
+    --ok: #74C795; --ok-soft: #15301F; --wait: #E3BE5A; --wait-soft: #33290E; --crit: #F08B81; --crit-soft: #3B1A17;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0E1615; --surface: #15201E; --tint: #1C2927; --ink: #E2ECE9; --muted: #93A7A1; --line: #2A3B38;
+  --accent: #5BBCC5; --accent-soft: #143234; --fhir: #F2965F; --fhir-soft: #3A2316;
+  --ok: #74C795; --ok-soft: #15301F; --wait: #E3BE5A; --wait-soft: #33290E; --crit: #F08B81; --crit-soft: #3B1A17;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font-family: var(--f-body); font-size: 16px; line-height: 1.6; }
+a { color: var(--accent); }
+a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+code { font-family: var(--f-mono); font-size: .86em; background: var(--tint); padding: 1px 5px; border-radius: 4px; }
+
+.wrap { max-width: 1260px; margin: 0 auto; padding-inline: clamp(16px, 4vw, 40px); padding-block: 36px 96px;
+  display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 56px; }
+@media (max-width: 980px) { .wrap { grid-template-columns: minmax(0, 1fr); gap: 0; } nav.toc { display: none; } }
+main { min-width: 0; }
+
+nav.toc { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 28px); align-self: start; font-size: .85rem; }
+nav.toc ol { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 2px; }
+nav.toc a { display: block; color: var(--muted); text-decoration: none; padding: 4px 0 4px 12px; border-left: 2px solid var(--line); }
+nav.toc a:hover { color: var(--ink); border-left-color: var(--accent); }
+
+.eyebrow { font-family: var(--f-mono); font-size: .72rem; font-weight: 500; letter-spacing: .11em; text-transform: uppercase; color: var(--muted); margin: 0; }
+h1 { font-family: var(--f-display); font-weight: 700; font-size: clamp(2.1rem, 4.6vw, 3.1rem); line-height: 1.06; letter-spacing: -.015em; margin: 10px 0 16px; text-wrap: balance; }
+h2 { font-family: var(--f-display); font-weight: 650; font-size: 1.6rem; line-height: 1.2; letter-spacing: -.005em; margin: 0 0 10px; text-wrap: balance; }
+h3 { font-family: var(--f-display); font-weight: 600; font-size: 1.12rem; margin: 32px 0 6px; text-wrap: balance; }
+p { max-width: 70ch; margin: 0 0 12px; }
+.lede { font-size: 1.12rem; color: var(--ink); max-width: 64ch; }
+.muted { color: var(--muted); }
+.small { font-size: .875rem; }
+.after { margin-top: 12px; }
+
+header.doc { padding-block: 8px 32px; }
+.meta { display: flex; flex-wrap: wrap; gap: 8px 20px; font-family: var(--f-mono); font-size: .78rem; color: var(--muted); margin-top: 18px; }
+.meta span b { color: var(--ink); font-weight: 500; }
+
+section { padding-block: 44px 8px; border-top: 1px solid var(--line); scroll-margin-top: 16px; }
+
+/* progress */
+.progress { list-style: none; padding: 0; margin: 18px 0 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.progress li { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 16px; padding: 14px 18px; border-bottom: 1px solid var(--line); align-items: baseline; }
+.progress li:last-child { border-bottom: 0; }
+.progress strong { display: block; font-weight: 600; }
+.progress .note { color: var(--muted); font-size: .92rem; }
+@media (max-width: 560px) { .progress li { grid-template-columns: minmax(0, 1fr); gap: 6px; } }
+.pill { justify-self: start; font-family: var(--f-mono); font-size: .7rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; padding: 3px 9px; border-radius: 999px; white-space: nowrap; }
+.p-done { background: var(--ok-soft); color: var(--ok); }
+.p-wait { background: var(--wait-soft); color: var(--wait); }
+.p-next { background: var(--tint); color: var(--muted); }
+.sev-high { background: var(--crit-soft); color: var(--crit); }
+.sev-med { background: var(--wait-soft); color: var(--wait); }
+
+/* at a glance */
+dl.glance { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px 40px; margin: 20px 0 0; }
+@media (max-width: 720px) { dl.glance { grid-template-columns: minmax(0, 1fr); } }
+dl.glance div { min-width: 0; border-top: 2px solid var(--ink); padding-top: 10px; }
+dl.glance dt { font-family: var(--f-mono); font-size: .72rem; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); margin-bottom: 4px; }
+dl.glance dd { margin: 0; }
+
+/* figures */
+figure { margin: 22px 0 8px; }
+.fig-scroll { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px; }
+.fig-scroll svg { display: block; width: 100%; height: auto; min-width: 1000px; }
+figcaption { font-size: .875rem; color: var(--muted); margin-top: 10px; max-width: 86ch; }
+.key { display: inline-flex; align-items: center; gap: 6px; margin-right: 14px; white-space: nowrap; }
+.sw { display: inline-block; width: 14px; height: 10px; border-radius: 2px; border: 1.6px solid; }
+.sw-apache { border-color: var(--accent); background: var(--surface); }
+.sw-policy { border-color: var(--fhir); background: var(--fhir-soft); }
+.sw-p2 { border-color: var(--muted); border-style: dashed; background: var(--surface); }
+
+/* svg diagram classes */
+.d-box { fill: var(--surface); stroke: var(--line); stroke-width: 1.2; }
+.d-inner { fill: var(--tint); stroke: var(--line); stroke-width: 1; }
+.d-group { fill: var(--tint); stroke: none; }
+.d-zone { fill: none; stroke: var(--muted); stroke-width: 1; stroke-dasharray: 5 4; }
+.d-apache { stroke: var(--accent); stroke-width: 1.7; }
+.d-policy { fill: var(--fhir-soft); stroke: var(--fhir); stroke-width: 1.7; }
+.d-p2 { stroke-dasharray: 6 4; }
+.d-t { fill: var(--ink); font: 600 13px var(--f-body); }
+.d-t12 { fill: var(--ink); font: 600 12px var(--f-body); }
+.d-s { fill: var(--muted); font: 400 11.5px var(--f-body); }
+.d-acc { fill: var(--accent); font: 500 11.5px var(--f-body); }
+.d-m { fill: var(--muted); font: 500 10.5px var(--f-mono); letter-spacing: .05em; }
+.d-col { fill: var(--muted); font: 600 10.5px var(--f-mono); letter-spacing: .12em; }
+.d-sep { stroke: var(--line); stroke-width: 1; }
+.d-ar { fill: none; stroke: var(--muted); stroke-width: 1.4; }
+.d-arp { fill: none; stroke: var(--fhir); stroke-width: 1.7; }
+.d-dash { stroke-dasharray: 5 4; }
+.d-lab { fill: var(--ink); font: 500 11px var(--f-body); paint-order: stroke; stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round; }
+.d-labp { fill: var(--fhir); font: 600 11px var(--f-body); paint-order: stroke; stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round; }
+.d-life { stroke: var(--line); stroke-width: 1.2; stroke-dasharray: 3 4; }
+.ah { fill: var(--muted); }
+.ahp { fill: var(--fhir); }
+
+/* tables */
+.tbl { overflow-x: auto; margin-top: 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: .9rem; line-height: 1.5; }
+th { font-family: var(--f-mono); font-size: .68rem; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--muted); text-align: left; padding: 10px 14px; background: var(--tint); border-bottom: 1px solid var(--line); white-space: nowrap; }
+td { padding: 12px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
+tr:last-child td { border-bottom: 0; }
+td.layer { font-weight: 600; white-space: nowrap; }
+td.tool { min-width: 170px; }
+td.tool b { font-family: var(--f-display); font-weight: 600; font-size: .98rem; }
+td.num { font-family: var(--f-mono); font-size: .8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.lic { font-family: var(--f-mono); font-size: .74rem; color: var(--muted); white-space: nowrap; }
+.asf { display: inline-block; font-family: var(--f-mono); font-size: .62rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); border: 1px solid var(--accent); border-radius: 3px; padding: 0 4px; margin-left: 6px; vertical-align: 2px; }
+.t-stack table { min-width: 980px; }
+.t-review table { min-width: 1000px; }
+.t-review td:nth-child(3) { min-width: 140px; font-weight: 600; }
+.t-db table { min-width: 860px; }
+.t-ml table { min-width: 860px; }
+.t-db td:first-child, .t-api td:first-child { font-family: var(--f-mono); font-size: .82rem; white-space: nowrap; }
+.t-matrix table { min-width: 820px; }
+.t-matrix td { text-align: center; }
+.t-matrix td:first-child, .t-matrix th:first-child { text-align: left; }
+.t-matrix th { text-align: center; }
+.chip { display: inline-block; font-family: var(--f-mono); font-size: .7rem; font-weight: 500; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.c-full { background: var(--accent-soft); color: var(--accent); }
+.c-limit { background: var(--fhir-soft); color: var(--fhir); }
+.c-agg { background: var(--tint); color: var(--ink); }
+.c-none { color: var(--muted); }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 12px; font-size: .85rem; color: var(--muted); }
+.legend span { display: inline-flex; gap: 6px; align-items: baseline; }
+
+/* lists */
+ol.checks, ol.steps, ol.decisions, ol.built { margin: 14px 0 0; padding: 0; list-style: none; counter-reset: n; display: grid; gap: 0; }
+ol.checks li, ol.steps li, ol.decisions li, ol.built li { counter-increment: n; display: grid; grid-template-columns: 2.4rem minmax(0, 1fr); gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+ol.checks li::before, ol.steps li::before, ol.decisions li::before, ol.built li::before { content: counter(n, decimal-leading-zero); font-family: var(--f-mono); font-size: .8rem; font-weight: 600; color: var(--accent); padding-top: 3px; }
+ol.checks li > div, ol.steps li > div, ol.decisions li > div, ol.built li > div { min-width: 0; }
+ol.steps .stage { font-family: var(--f-mono); font-size: .72rem; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); margin-right: 8px; }
+ol.decisions .rec { display: block; margin-top: 4px; font-size: .92rem; color: var(--muted); }
+ol.decisions .rec b { color: var(--ink); font-weight: 600; }
+
+pre.code { margin: 14px 0 0; padding: 16px 18px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; overflow-x: auto; font-family: var(--f-mono); font-size: .8rem; line-height: 1.55; color: var(--ink); }
+pre.code .c { color: var(--muted); }
+pre.code .k { color: var(--accent); font-weight: 500; }
+
+.phases { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px; margin-top: 18px; }
+@media (max-width: 860px) { .phases { grid-template-columns: minmax(0, 1fr); } }
+.phases > div { min-width: 0; border-top: 2px solid var(--ink); padding-top: 12px; }
+.phases h3 { margin: 4px 0 8px; }
+.phases ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: .93rem; }
+
+.usecases { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 20px 32px; margin-top: 16px; }
+.usecases > div { min-width: 0; border-top: 1px solid var(--line); padding-top: 10px; }
+.usecases p { margin: 4px 0 0; font-size: .93rem; }
+
+.callout { margin-top: 18px; padding: 14px 18px; border: 1px solid var(--fhir); background: var(--fhir-soft); border-radius: 10px; max-width: 78ch; }
+.callout p { margin: 0; }
+
+/* cost */
+.controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px 20px; margin-top: 18px; padding: 16px 18px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+.controls label { display: grid; gap: 5px; min-width: 0; font-family: var(--f-mono); font-size: .7rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.controls select, .controls input { font: 500 .95rem var(--f-body); letter-spacing: 0; text-transform: none; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; width: 100%; min-width: 0; }
+.controls select:focus-visible, .controls input:focus-visible, .gfilter:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.tiles > div { min-width: 0; padding: 14px 18px; border-left: 1px solid var(--line); }
+.tiles > div:first-child { border-left: 0; }
+@media (max-width: 760px) {
+  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tiles > div:nth-child(3) { border-left: 0; }
+  .tiles > div:nth-child(n+3) { border-top: 1px solid var(--line); }
+}
+.tiles .eyebrow { display: block; }
+.tiles .v { font-family: var(--f-display); font-weight: 700; font-size: 1.7rem; line-height: 1.15; font-variant-numeric: tabular-nums; margin-top: 4px; }
+.tiles .s { display: block; font-size: .8rem; color: var(--muted); margin-top: 2px; }
+.t-cost table { min-width: 820px; }
+.t-cost th.amt, .t-cost td.amt { text-align: right; white-space: nowrap; font-family: var(--f-mono); font-size: .84rem; font-variant-numeric: tabular-nums; }
+.t-cost td.basis { color: var(--muted); font-size: .85rem; }
+.t-cost tr.grp td { background: var(--tint); padding-block: 7px; font-family: var(--f-mono); font-size: .68rem; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--muted); }
+.t-cost tr.total td { font-weight: 700; border-top: 2px solid var(--ink); }
+.t-cost tr.total td.basis { color: var(--ink); font-weight: 600; }
+
+/* glossary */
+.gfilter { display: block; width: 100%; max-width: 420px; margin-top: 8px; font: 500 .95rem var(--f-body); color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 9px 12px; }
+h3.g-cat { margin-top: 30px; }
+dl.gloss { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 36px; margin: 6px 0 0; }
+@media (max-width: 760px) { dl.gloss { grid-template-columns: minmax(0, 1fr); } }
+dl.gloss > div { min-width: 0; padding: 9px 0; border-bottom: 1px solid var(--line); }
+dl.gloss dt { font-weight: 600; }
+dl.gloss dt .exp { font-weight: 400; color: var(--muted); }
+dl.gloss dd { margin: 2px 0 0; font-size: .92rem; }
+.g-empty { color: var(--muted); margin-top: 14px; }
+
+footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--line); font-size: .82rem; color: var(--muted); }
+html { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+</style>
+
+<div class="wrap">
+<nav class="toc" aria-label="Sections">
+  <p class="eyebrow">Contents</p>
+  <ol>
+    <li><a href="#progress">Build progress</a></li>
+    <li><a href="#overview">At a glance</a></li>
+    <li><a href="#review">Weak points fixed</a></li>
+    <li><a href="#system">System diagram</a></li>
+    <li><a href="#targets">Speed &amp; availability</a></li>
+    <li><a href="#stack">Technology choices</a></li>
+    <li><a href="#databases">Databases &amp; links</a></li>
+    <li><a href="#policy">FHIR policy layer</a></li>
+    <li><a href="#pipeline">Data pipeline</a></li>
+    <li><a href="#ml">AI &amp; ML</a></li>
+    <li><a href="#api">API</a></li>
+    <li><a href="#security">Security &amp; compliance</a></li>
+    <li><a href="#deploy">Deployment</a></li>
+    <li><a href="#roadmap">Delivery phases</a></li>
+    <li><a href="#cost">Cost breakdown</a></li>
+    <li><a href="#decisions">Decisions</a></li>
+    <li><a href="#glossary">Glossary</a></li>
+  </ol>
+</nav>
+
+<main>
+<header class="doc">
+  <p class="eyebrow">System architecture · Draft 0.6</p>
+  <h1>Health Data Warehouse Architecture</h1>
+  <p class="lede">A governed data warehouse on PostgreSQL for five domains: clinical (inpatient and outpatient), finance, sales, claims and procurement. Every read passes one FHIR-based policy layer, one API serves the data, dashboards sit on top, pipelines pull from your existing systems, and a separate zone feeds AI and ML work.</p>
+  <div class="meta">
+    <span>Updated <b>7 Nov 2026</b></span>
+    <span>FHIR <b>R4 (4.0.1)</b></span>
+    <span>Warehouse <b>PostgreSQL 18</b></span>
+    <span>Status <b>phase 1 built for the pilot</b></span>
+  </div>
+</header>
+
+<section id="progress">
+  <h2>Build progress</h2>
+  <p class="muted small">This section is updated as work lands.</p>
+  <ul class="progress">
+    <li><span class="pill p-done">Decided</span><div><strong>PostgreSQL, and the recommended default for every other decision</strong><span class="note">6 Nov 2026. See <a href="#decisions">Decisions</a>.</span></div></li>
+    <li><span class="pill p-done">Built, tested</span><div><strong>Warehouse database</strong><span class="note">PostgreSQL 18: 10 schemas, 30 tables, real foreign keys between the domains, 28 row-level security policies. With no session context the API's login sees zero rows.</span></div></li>
+    <li><span class="pill p-done">Built, tested</span><div><strong>Pipeline</strong><span class="note">Demo source systems (EHR, billing, ERP) → Debezium → Kafka → staging → dbt → one-transaction publish of 30 tables. 207 data tests. Inserts, updates and deletes all reach the warehouse; one failing test blocks the whole publish and leaves live data unchanged.</span></div></li>
+    <li><span class="pill p-done">Built, tested</span><div><strong>FHIR policy layer</strong><span class="note">104 OPA policy tests pass: roles, purposes, SMART scopes, FHIR Consent, break-glass, security labels, masks. Testing found and fixed one consent bug (it over-restricted, it did not leak).</span></div></li>
+    <li><span class="pill p-done">Built, tested</span><div><strong>Data API</strong><span class="note">FHIR R4 Patient, Encounter, Condition, Claim, Coverage and Invoice, plus governed datasets, KPIs, catalogue and audit search. Every call is audited through Kafka. 24 of 24 integration tests pass across all roles.</span></div></li>
+    <li><span class="pill p-done">Built, tested</span><div><strong>Keycloak and APISIX</strong><span class="note">A real Keycloak token works through the gateway; missing or forged tokens are rejected at the edge.</span></div></li>
+    <li><span class="pill p-done">Built</span><div><strong>Superset "Health Overview" dashboard</strong><span class="note">12 charts on the de-identified marts; every chart query checked against the data. Testing caught suppressed counts skewing rates (1.1% shown against a true 9.4%); fixed.</span></div></li>
+    <li><span class="pill p-done">Done</span><div><strong>Summary document and 19-page PDF</strong><span class="note">Minimum testing costs, and a 3-week pilot running phases 1 and 2 in parallel. The PDF is generated from the live warehouse by <code>docs/build_pdf.py</code>.</span></div></li>
+    <li><span class="pill p-done">Built, tested</span><div><strong>Airflow</strong><span class="note">The 15-minute build publishes on schedule; the nightly reconciliation passes 6 of 6 source-to-staging checks.</span></div></li>
+    <li><span class="pill p-done">Built, tested</span><div><strong>Backups and restore drill</strong><span class="note">WAL archived every 60 seconds and nightly base backups to object storage (Barman Cloud, as CloudNativePG uses). The restore drill matches the live warehouse, including a change made 17 seconds after the backup.</span></div></li>
+    <li><span class="pill p-done">Built, tested</span><div><strong>Monitoring</strong><span class="note">Prometheus and Grafana with 13 unit-tested alerts. The metrics login sees counts only, never audit rows.</span></div></li>
+    <li><span class="pill p-done">Built, tested</span><div><strong>Raw archive</strong><span class="note">58,076 change events in an Apache Iceberg table on object storage, exactly matching Kafka. Deletes are kept, and snapshots allow time travel.</span></div></li>
+    <li><span class="pill p-done">Built, tested</span><div><strong>FHIR validation</strong><span class="note">HL7 validator over 300 sampled API resources (6 types, identified and de-identified): 0 errors against R4. A broken resource is rejected.</span></div></li>
+    <li><span class="pill p-wait">Waiting on you</span><div><strong>Connect a real source</strong><span class="note">Needs read access to one source system and a compliance contact. The security checklist follows.</span></div></li>
+    <li><span class="pill p-next">Next</span><div><strong>Phase 2 in the pilot</strong><span class="note">ML workbench (JupyterHub, MLflow), de-identified training tables, readmission model version 1, then a policy-checked prediction endpoint.</span></div></li>
+    <li><span class="pill p-next">After the pilot</span><div><strong>Production hardening</strong><span class="note">NiFi for sources without CDC, OpenBao, OpenSearch, alert routing, Kubernetes and failover, the bulk export endpoint.</span></div></li>
+  </ul>
+  <p class="small muted">Everything runs from the <code>health-dw</code> repository with Docker Compose profiles. All 16 services ran together on a 7 GB laptop in about 2.5 GB of memory.</p>
+</section>
+
+<section id="overview">
+  <h2>At a glance</h2>
+  <dl class="glance">
+    <div><dt>Storage</dt><dd>One PostgreSQL database with a schema per domain (clinical inpatient and outpatient, finance, sales, claims, procurement) plus core, governance, audit, staging and mart, linked by real foreign keys. CloudNativePG keeps a synchronous replica that takes over automatically and a third copy at a second site.</dd></div>
+    <div><dt>Compliance</dt><dd>Open Policy Agent, running inside each API instance, checks every request against FHIR rules: Consent, security labels, purpose of use and SMART scopes. PostgreSQL row-level security applies consent restrictions inside each query.</dd></div>
+    <div><dt>Access</dt><dd>One front door. Apache APISIX routes to a Data API that serves FHIR R4 resources and any approved table. Reads go to the secondary, so the primary is left for loading.</dd></div>
+    <div><dt>Pipelines</dt><dd>Every source writes once into Apache Kafka, mostly through change-data-capture. The warehouse and the raw archive both load from Kafka, so an outage on either side loses nothing.</dd></div>
+    <div><dt>AI &amp; ML</dt><dd>Full history in Apache Iceberg tables on object storage. ML runs there on de-identified, consent-filtered data, never against the live warehouse.</dd></div>
+    <div><dt>Licensing</dt><dd>Everything is open source, with no licence fees. Eight of the tools are Apache Software Foundation projects.</dd></div>
+  </dl>
+</section>
+
+<section id="review">
+  <h2>Weak points found in draft 0.1, and the fixes</h2>
+  <p>Draft 0.1 was functionally complete but not built for production load or failure. It had single points of failure, one server doing every job, and a pipeline that could drift from its sources without anyone noticing. These are the problems, ranked by impact, and how they are fixed. Draft 0.4 moved to PostgreSQL, so fixes 01, 02, 05, 09 and 10 now use PostgreSQL features.</p>
+  <div class="tbl t-review">
+    <table>
+      <thead><tr><th>#</th><th>Impact</th><th>Weak point</th><th>What could go wrong</th><th>Fix in draft 0.2</th></tr></thead>
+      <tbody>
+        <tr><td class="num">01</td><td><span class="pill sev-high">High</span></td><td>One SQL Server, Standard-edition high availability</td><td>Standard's basic availability groups hold one database each. After a failover the eight databases can end up on different servers, and every cross-database join breaks. There is also no readable copy to take read traffic.</td><td>PostgreSQL run by CloudNativePG: a primary, a synchronous replica that takes over automatically, and a replica cluster at a second site. Every domain is a schema in one database, so they always fail over together.</td></tr>
+        <tr><td class="num">02</td><td><span class="pill sev-high">High</span></td><td>Every workload on the primary</td><td>Loads, API calls, dashboards and ML extracts compete for the same CPU and memory. Long MERGE statements block readers.</td><td>API, dashboards and exports read from replicas through CloudNativePG's read-only service. In PostgreSQL readers never wait for writers. Each login has its own connection pool and statement timeout. ML scans move off the warehouse entirely.</td></tr>
+        <tr><td class="num">03</td><td><span class="pill sev-high">High</span></td><td>Incremental pulls by timestamp</td><td>Hard deletes are never seen, and rows committed late with an older timestamp are skipped. The warehouse drifts from its sources without any error.</td><td>Debezium change-data-capture in phase 1 for every source that allows it. For the rest: an overlap window on each pull, idempotent MERGE on business keys, and a nightly count-and-hash reconciliation against the source.</td></tr>
+        <tr><td class="num">04</td><td><span class="pill sev-high">High</span></td><td>Loads wrote straight into SQL Server</td><td>During a failover or maintenance window, loads fail and sources have to be read again.</td><td>Apache Kafka becomes the landing bus in phase 1: three brokers, three copies of every message, seven days of retention. Sources are read once, the warehouse catches up after any outage, and any period can be replayed.</td></tr>
+        <tr><td class="num">05</td><td><span class="pill sev-high">High</span></td><td>Consent checked one patient at a time</td><td>A search or dataset that returns thousands of patients would need thousands of policy calls.</td><td>OPA decides role, scope and purpose once per request. Row-level security on every patient table checks the consent table inside the same query, which the planner runs as an anti-join. Single-patient reads still get a full OPA consent check, which is what allows break-glass.</td></tr>
+        <tr><td class="num">06</td><td><span class="pill sev-high">High</span></td><td>Audit written inside the request</td><td>A slow Governance database slows every API call, and a failed write loses the audit record.</td><td>AuditEvents go to Kafka, acknowledged by all replicas, then on to the Governance database and OpenSearch. If Kafka cannot accept the event, the request fails, so no read goes unrecorded.</td></tr>
+        <tr><td class="num">07</td><td><span class="pill sev-med">Medium</span></td><td>OPA as a separate service</td><td>An extra network hop on every request, and one more single point of failure.</td><td>OPA runs as a sidecar in each API pod, keeps the last good policy bundle if the policy source is unreachable, and reads consent data from a Valkey cache.</td></tr>
+        <tr><td class="num">08</td><td><span class="pill sev-med">Medium</span></td><td>Half-finished loads visible to users</td><td>A failed dbt run can leave some tables updated and others not.</td><td>Write-audit-publish: build into a shadow schema, run the tests, then swap in one step. A failed run leaves the previous good data in place.</td></tr>
+        <tr><td class="num">09</td><td><span class="pill sev-med">Medium</span></td><td>Databases restored one at a time</td><td>Restoring one database to a point in time breaks its links to the other seven. Backups kept on the same servers are exposed to ransomware.</td><td>All domains are in one database, so a point-in-time restore is consistent by construction. Continuous WAL archiving and base backups go straight to object storage with object lock, so they cannot be changed or deleted. Restores are rehearsed every quarter.</td></tr>
+        <tr><td class="num">10</td><td><span class="pill sev-med">Medium</span></td><td>Row storage for analytics</td><td>Dashboard queries over years of facts read far more data than they need.</td><td>Monthly partitions on high-volume tables, BRIN indexes on time columns, indexes on patient and encounter keys for API lookups, pre-aggregated mart views for dashboards, and pg_stat_statements to catch slow queries. Heavy scans go to the lakehouse.</td></tr>
+        <tr><td class="num">11</td><td><span class="pill sev-med">Medium</span></td><td>Open-ended dataset API</td><td>A filter on an unindexed column scans a whole table.</td><td>Each dataset lists the columns it can be filtered on. Keyset paging, a 30-second timeout and a page-size cap. Large pulls become background export jobs that write Parquet files.</td></tr>
+        <tr><td class="num">12</td><td><span class="pill sev-med">Medium</span></td><td>Hidden single points of failure</td><td>Keycloak, the APISIX config store, the Airflow and Superset metadata databases, and NiFi each ran as a single copy.</td><td>Two or more replicas of each. APISIX in standalone mode with no etcd. Metadata databases on PostgreSQL with automatic failover (CloudNativePG). Kafka managed by Strimzi. NiFi 2 as a cluster. Replicas spread across nodes.</td></tr>
+        <tr><td class="num">13</td><td><span class="pill sev-med">Medium</span></td><td>Kubernetes cluster undersized</td><td>Three general-purpose nodes cannot run Kafka, OpenSearch and ML jobs without starving the API.</td><td>Three node pools: platform services, data services with local NVMe, and ML compute added in phase 2.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="small muted after">The fixes add components, which is a reliability cost in itself. Each one runs under a Kubernetes operator with failover built in, and the ML tools wait for phase 2.</p>
+</section>
+
+<section id="system">
+  <h2>How the system fits together</h2>
+  <p>Data enters once, through Kafka. The primary database only loads data. Reads go to the secondary, and ML works on its own copies, so neither slows the warehouse down.</p>
+  <figure>
+    <div class="fig-scroll">
+      <svg viewBox="0 0 1320 760" role="img" aria-label="Source systems feed Debezium change-data-capture and Apache NiFi, which both write to Apache Kafka. Kafka sinks land data in staging on the PostgreSQL primary and archive every event to an Apache Iceberg lakehouse. dbt builds core, the five domain databases, mart and governance on the primary, which replicates synchronously to a readable secondary and asynchronously to a DR replica at a second site. Apps and partners call Apache APISIX, which routes to the Data API with an OPA sidecar and a Valkey cache. The Data API and Apache Superset read from the secondary. A nightly Spark mirror copies the secondary into the lakehouse, where training, MLflow, Feast and KServe model serving run on de-identified data.">
+        <defs>
+          <marker id="m-ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="ah"/></marker>
+          <marker id="m-ahp" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="ahp"/></marker>
+        </defs>
+
+        <!-- column headers -->
+        <text class="d-col" x="20" y="24">SOURCES</text>
+        <text class="d-col" x="215" y="24">INGEST</text>
+        <text class="d-col" x="405" y="24">BUS</text>
+        <text class="d-col" x="505" y="24">WAREHOUSE · POSTGRESQL · CLOUDNATIVEPG</text>
+        <text class="d-col" x="945" y="24">ACCESS &amp; POLICY</text>
+        <text class="d-col" x="1200" y="24">CONSUMERS</text>
+
+        <!-- sources -->
+        <rect class="d-box" x="20" y="48" width="160" height="380" rx="6"/>
+        <text class="d-t" x="34" y="76">EHR / HIS</text>
+        <line class="d-sep" x1="30" y1="96" x2="170" y2="96"/>
+        <text class="d-t" x="34" y="116">Lab &amp; radiology</text>
+        <line class="d-sep" x1="30" y1="136" x2="170" y2="136"/>
+        <text class="d-t" x="34" y="156">Pharmacy</text>
+        <line class="d-sep" x1="30" y1="176" x2="170" y2="176"/>
+        <text class="d-t" x="34" y="196">ERP &amp; ledger</text>
+        <line class="d-sep" x1="30" y1="216" x2="170" y2="216"/>
+        <text class="d-t" x="34" y="236">Billing &amp; payers</text>
+        <line class="d-sep" x1="30" y1="256" x2="170" y2="256"/>
+        <text class="d-t" x="34" y="276">CRM &amp; POS</text>
+        <line class="d-sep" x1="30" y1="296" x2="170" y2="296"/>
+        <text class="d-t" x="34" y="316">Suppliers &amp; stock</text>
+        <line class="d-sep" x1="30" y1="336" x2="170" y2="336"/>
+        <text class="d-t" x="34" y="356">FHIR / HIE</text>
+        <line class="d-sep" x1="30" y1="376" x2="170" y2="376"/>
+        <text class="d-t" x="34" y="396">Files &amp; HL7 v2</text>
+
+        <!-- sources to ingest -->
+        <line class="d-ar" x1="180" y1="115" x2="212" y2="115" marker-end="url(#m-ah)"/>
+        <text class="d-lab" x="196" y="107" text-anchor="middle">log</text>
+        <line class="d-ar" x1="180" y1="265" x2="212" y2="265" marker-end="url(#m-ah)"/>
+        <text class="d-lab" x="196" y="257" text-anchor="middle">pull</text>
+
+        <!-- ingest -->
+        <rect class="d-box" x="215" y="60" width="150" height="110" rx="6"/>
+        <text class="d-t" x="229" y="84">Debezium</text>
+        <text class="d-s" x="229" y="106">reads DB change logs</text>
+        <text class="d-s" x="229" y="124">captures deletes</text>
+        <text class="d-s" x="229" y="142">seconds fresh</text>
+
+        <rect class="d-box d-apache" x="215" y="200" width="150" height="130" rx="6"/>
+        <text class="d-t" x="229" y="224">Apache NiFi</text>
+        <text class="d-s" x="229" y="246">sources without CDC</text>
+        <text class="d-s" x="229" y="264">APIs · files · HL7 v2</text>
+        <text class="d-s" x="229" y="282">FHIR REST &amp; Bulk</text>
+        <text class="d-acc" x="229" y="312">record provenance</text>
+
+        <line class="d-ar" x1="365" y1="115" x2="402" y2="115" marker-end="url(#m-ah)"/>
+        <text class="d-lab" x="384" y="107" text-anchor="middle">write</text>
+        <line class="d-ar" x1="365" y1="265" x2="402" y2="265" marker-end="url(#m-ah)"/>
+
+        <!-- kafka bus -->
+        <rect class="d-box d-apache" x="405" y="48" width="65" height="380" rx="6"/>
+        <g transform="rotate(-90 437 238)">
+          <text class="d-t" x="437" y="232" text-anchor="middle">Apache Kafka</text>
+          <text class="d-s" x="437" y="250" text-anchor="middle">landing bus · 7-day replay</text>
+        </g>
+
+        <line class="d-ar" x1="470" y1="108" x2="532" y2="108" marker-end="url(#m-ah)"/>
+        <text class="d-lab" x="500" y="100" text-anchor="middle">sink</text>
+
+        <!-- warehouse zone -->
+        <rect class="d-zone" x="505" y="40" width="410" height="460" rx="10"/>
+        <rect class="d-box" x="520" y="56" width="380" height="340" rx="8"/>
+        <text class="d-col" x="534" y="78">PRIMARY · LOADS ONLY</text>
+
+        <rect class="d-box" x="535" y="90" width="350" height="36" rx="5"/>
+        <text class="d-t" x="549" y="113">staging</text>
+        <text class="d-s" x="652" y="113">source mirror from Kafka</text>
+
+        <line class="d-ar" x1="710" y1="126" x2="710" y2="151" marker-end="url(#m-ah)"/>
+        <text class="d-lab" x="720" y="143">dbt · tests · FHIR validation</text>
+
+        <rect class="d-box" x="535" y="154" width="350" height="36" rx="5"/>
+        <text class="d-t" x="549" y="177">core</text>
+        <text class="d-s" x="632" y="177">patient index · shared keys</text>
+
+        <line class="d-ar" x1="710" y1="190" x2="710" y2="206" marker-end="url(#m-ah)"/>
+
+        <rect class="d-group" x="529" y="208" width="362" height="126" rx="7"/>
+        <rect class="d-box" x="535" y="214" width="350" height="62" rx="5"/>
+        <text class="d-t" x="549" y="232">clinical_*</text>
+        <rect class="d-inner" x="549" y="242" width="160" height="26" rx="4"/>
+        <text class="d-t12" x="629" y="260" text-anchor="middle">inpatient</text>
+        <rect class="d-inner" x="713" y="242" width="160" height="26" rx="4"/>
+        <text class="d-t12" x="793" y="260" text-anchor="middle">outpatient</text>
+
+        <rect class="d-box" x="535" y="284" width="83" height="44" rx="5"/>
+        <text class="d-t12" x="576.5" y="311" text-anchor="middle">Finance</text>
+        <rect class="d-box" x="624" y="284" width="83" height="44" rx="5"/>
+        <text class="d-t12" x="665.5" y="311" text-anchor="middle">Sales</text>
+        <rect class="d-box" x="713" y="284" width="83" height="44" rx="5"/>
+        <text class="d-t12" x="754.5" y="311" text-anchor="middle">Claims</text>
+        <rect class="d-box" x="802" y="284" width="83" height="44" rx="5"/>
+        <text class="d-t12" x="843.5" y="311" text-anchor="middle">Procurement</text>
+
+        <line class="d-ar" x1="620" y1="334" x2="620" y2="346" marker-end="url(#m-ah)"/>
+        <text class="d-lab" x="628" y="344">aggregate</text>
+
+        <rect class="d-box" x="535" y="348" width="170" height="38" rx="5"/>
+        <text class="d-t" x="549" y="372">mart</text>
+        <text class="d-s" x="625" y="372">de-identified</text>
+        <rect class="d-policy" x="715" y="348" width="170" height="38" rx="5"/>
+        <text class="d-t" x="729" y="372">governance · audit</text>
+
+        <!-- replicas -->
+        <line class="d-ar d-dash" x1="612" y1="396" x2="612" y2="427" marker-end="url(#m-ah)"/>
+        <text class="d-lab" x="620" y="417">async</text>
+        <line class="d-ar" x1="807" y1="396" x2="807" y2="427" marker-end="url(#m-ah)"/>
+        <text class="d-lab" x="815" y="417">sync commit</text>
+
+        <rect class="d-box" x="520" y="430" width="185" height="56" rx="6"/>
+        <text class="d-t" x="534" y="453">DR replica</text>
+        <text class="d-s" x="534" y="472">second site</text>
+        <rect class="d-box d-apache" x="715" y="430" width="185" height="56" rx="6"/>
+        <text class="d-t" x="729" y="453">Read replica</text>
+        <text class="d-s" x="729" y="472">auto failover &lt; 60 s</text>
+
+        <!-- access -->
+        <rect class="d-box d-apache" x="945" y="56" width="160" height="52" rx="6"/>
+        <text class="d-t" x="961" y="78">Apache APISIX</text>
+        <text class="d-s" x="961" y="97">gateway · TLS · limits</text>
+
+        <line class="d-ar" x1="1025" y1="108" x2="1025" y2="145" marker-end="url(#m-ah)"/>
+        <text class="d-lab" x="1033" y="131">route</text>
+
+        <rect class="d-box" x="945" y="148" width="160" height="120" rx="6"/>
+        <text class="d-t" x="961" y="170">Data API</text>
+        <text class="d-s" x="961" y="188">FastAPI · 3+ replicas</text>
+        <text class="d-s" x="961" y="206">/fhir · /api/v1</text>
+        <rect class="d-policy" x="957" y="220" width="136" height="36" rx="5"/>
+        <text class="d-t" x="969" y="243">OPA sidecar</text>
+
+        <line class="d-ar" x1="1050" y1="268" x2="1050" y2="297" marker-end="url(#m-ah)"/>
+        <text class="d-lab" x="1058" y="288">lookup</text>
+        <rect class="d-box" x="995" y="300" width="110" height="50" rx="6"/>
+        <text class="d-t" x="1009" y="322">Valkey cache</text>
+        <text class="d-s" x="1009" y="340">consent · KPIs</text>
+
+        <path class="d-ar" d="M965,268 L965,455 L903,455" marker-end="url(#m-ah)"/>
+        <text class="d-lab" x="957" y="372" text-anchor="end">reads</text>
+
+        <!-- consumers -->
+        <rect class="d-box" x="1200" y="56" width="110" height="48" rx="6"/>
+        <text class="d-t" x="1214" y="76">Apps</text>
+        <text class="d-s" x="1214" y="94">staff portals</text>
+        <rect class="d-box" x="1200" y="116" width="110" height="48" rx="6"/>
+        <text class="d-t" x="1214" y="136">Partners</text>
+        <text class="d-s" x="1214" y="154">HIEs · payers</text>
+        <line class="d-ar" x1="1198" y1="80" x2="1108" y2="80" marker-end="url(#m-ah)"/>
+        <text class="d-lab" x="1152" y="72" text-anchor="middle">token</text>
+        <path class="d-ar" d="M1198,140 L1152,140 L1152,96 L1108,96" marker-end="url(#m-ah)"/>
+
+        <rect class="d-box d-apache" x="1200" y="446" width="110" height="48" rx="6"/>
+        <text class="d-m" x="1214" y="465">APACHE</text>
+        <text class="d-t" x="1214" y="483">Superset</text>
+        <line class="d-ar" x1="900" y1="470" x2="1197" y2="470" marker-end="url(#m-ah)"/>
+        <text class="d-lab" x="1080" y="462" text-anchor="middle">read-only marts</text>
+
+        <!-- ML zone -->
+        <text class="d-col" x="1305" y="530" text-anchor="end">ML &amp; AI ZONE · OPEN FORMATS</text>
+        <rect class="d-zone" x="395" y="538" width="920" height="106" rx="10"/>
+
+        <line class="d-ar" x1="437" y1="428" x2="437" y2="546" marker-end="url(#m-ah)"/>
+        <text class="d-lab" x="430" y="500" text-anchor="end">archive every event</text>
+        <path class="d-ar" d="M807,486 L807,518 L600,518 L600,546" marker-end="url(#m-ah)"/>
+        <text class="d-lab" x="704" y="510" text-anchor="middle">nightly mirror · Spark</text>
+
+        <rect class="d-box" x="20" y="548" width="340" height="88" rx="6"/>
+        <text class="d-t" x="36" y="572">Object storage</text>
+        <text class="d-s" x="36" y="592">Ceph via Rook, or cloud S3</text>
+        <text class="d-s" x="36" y="610">Iceberg files · database backups</text>
+        <text class="d-acc" x="36" y="628">object lock: backups cannot be altered</text>
+        <line class="d-ar" x1="405" y1="592" x2="363" y2="592" marker-end="url(#m-ah)"/>
+        <text class="d-lab" x="384" y="584" text-anchor="middle">files</text>
+
+        <rect class="d-box d-apache" x="405" y="548" width="250" height="88" rx="6"/>
+        <text class="d-t" x="421" y="572">Apache Iceberg lakehouse</text>
+        <text class="d-s" x="421" y="592">raw archive · full history</text>
+        <text class="d-s" x="421" y="610">de-identified ML tables</text>
+        <text class="d-s" x="421" y="628">snapshots = reproducible training</text>
+
+        <line class="d-ar" x1="655" y1="592" x2="687" y2="592" marker-end="url(#m-ah)"/>
+        <text class="d-lab" x="671" y="584" text-anchor="middle">read</text>
+
+        <rect class="d-box" x="690" y="548" width="300" height="88" rx="6"/>
+        <text class="d-t" x="706" y="572">Training &amp; experiments</text>
+        <text class="d-s" x="706" y="592">Apache Spark · JupyterHub</text>
+        <text class="d-s" x="706" y="610">MLflow registry · Feast features</text>
+        <text class="d-acc" x="706" y="628">de-identified data only</text>
+
+        <line class="d-ar" x1="990" y1="592" x2="1022" y2="592" marker-end="url(#m-ah)"/>
+        <text class="d-lab" x="1006" y="584" text-anchor="middle">deploy</text>
+
+        <rect class="d-box" x="1025" y="548" width="170" height="88" rx="6"/>
+        <text class="d-t" x="1041" y="572">KServe</text>
+        <text class="d-s" x="1041" y="592">model serving</text>
+        <text class="d-s" x="1041" y="610">behind APISIX + OPA</text>
+        <text class="d-s" x="1041" y="628">→ FHIR RiskAssessment</text>
+
+        <rect class="d-box d-p2" x="1210" y="548" width="100" height="88" rx="6"/>
+        <text class="d-t" x="1222" y="572">pgvector</text>
+        <text class="d-s" x="1222" y="592">notes search</text>
+        <text class="d-s" x="1222" y="610">for GenAI</text>
+        <text class="d-m" x="1222" y="628">PHASE 3</text>
+
+        <!-- platform services -->
+        <text class="d-col" x="20" y="676">PLATFORM SERVICES · USED BY EVERY LAYER</text>
+        <rect class="d-box d-apache" x="20" y="688" width="203" height="56" rx="6"/>
+        <text class="d-t" x="34" y="711">Apache Airflow</text>
+        <text class="d-s" x="34" y="730">schedules dbt, checks, ML</text>
+        <rect class="d-box" x="237" y="688" width="203" height="56" rx="6"/>
+        <text class="d-t" x="251" y="711">Keycloak</text>
+        <text class="d-s" x="251" y="730">SSO · MFA · SMART scopes</text>
+        <rect class="d-box" x="454" y="688" width="203" height="56" rx="6"/>
+        <text class="d-t" x="468" y="711">OpenBao</text>
+        <text class="d-s" x="468" y="730">secrets · DB credentials</text>
+        <rect class="d-box" x="671" y="688" width="203" height="56" rx="6"/>
+        <text class="d-t" x="685" y="711">OpenSearch</text>
+        <text class="d-s" x="685" y="730">audit search · alerts</text>
+        <rect class="d-box" x="888" y="688" width="203" height="56" rx="6"/>
+        <text class="d-t" x="902" y="711">Prometheus + Grafana</text>
+        <text class="d-s" x="902" y="730">metrics · SLO alerts</text>
+        <rect class="d-box d-p2" x="1105" y="688" width="203" height="56" rx="6"/>
+        <text class="d-t" x="1119" y="711">OpenMetadata</text>
+        <text class="d-s" x="1119" y="730">catalog · lineage · phase 2</text>
+      </svg>
+    </div>
+    <figcaption>
+      <span class="key"><i class="sw sw-apache"></i>Apache project, or the replica that takes reads</span>
+      <span class="key"><i class="sw sw-policy"></i>FHIR policy layer</span>
+      <span class="key"><i class="sw sw-p2"></i>Later phase</span><br>
+      The Data API can read any domain database on the secondary. Audit events and the policy check are shown in the <a href="#policy">request sequence</a>. Superset has a login that can read mart and nothing else.
+    </figcaption>
+  </figure>
+</section>
+
+<section id="targets">
+  <h2>Speed and availability</h2>
+  <h3>Where each workload runs</h3>
+  <div class="tbl">
+    <table>
+      <thead><tr><th>Workload</th><th>Runs on</th><th>Protection</th></tr></thead>
+      <tbody>
+        <tr><td><b>Kafka sinks and dbt loads</b></td><td>Primary replica</td><td>Own connection pool; write-audit-publish in one transaction</td></tr>
+        <tr><td><b>Data API reads</b></td><td>Read replica, through the read-only service</td><td>Valkey cache, keyset paging, 30-second timeout, page-size cap</td></tr>
+        <tr><td><b>Superset dashboards</b></td><td>Read replica, mart only</td><td>Superset result cache, asynchronous queries</td></tr>
+        <tr><td><b>Bulk exports</b></td><td>Read replica, written to Parquet</td><td>Queued background jobs, one at a time per user</td></tr>
+        <tr><td><b>ML feature building and training</b></td><td>Iceberg lakehouse, on the ML node pool</td><td>Never touches the warehouse primary; the nightly mirror reads a replica</td></tr>
+        <tr><td><b>Administration</b></td><td>Primary, through a bastion host</td><td>MFA, pgAudit</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="small muted after">The replica confirms each commit but applies it a moment later, so reads can lag the primary slightly, usually by under a second. The API is read-only, so this does not affect it.</p>
+
+  <h3>Proposed targets</h3>
+  <div class="tbl">
+    <table>
+      <thead><tr><th>Measure</th><th>Target</th><th>What delivers it</th></tr></thead>
+      <tbody>
+        <tr><td><b>API availability</b></td><td>99.9% per month (about 43 minutes of downtime)</td><td>3+ API replicas across nodes, automatic database failover, Kafka buffering</td></tr>
+        <tr><td><b>API response time</b></td><td>95% of single-record reads under 300 ms; searches of up to 100 rows under 2 s</td><td>Sidecar policy check, Valkey cache, row indexes on patient and encounter keys</td></tr>
+        <tr><td><b>Database failure, same site</b></td><td>Automatic failover in under 60 s, no committed data lost</td><td>Synchronous replication managed by CloudNativePG</td></tr>
+        <tr><td><b>Site loss</b></td><td>Back online within 1 hour, under 5 minutes of data lost</td><td>Asynchronous DR replica, Kafka replay from source logs</td></tr>
+        <tr><td><b>Clinical data freshness</b></td><td>Under 5 minutes from source</td><td>Change-data-capture through Kafka, dbt runs every few minutes</td></tr>
+        <tr><td><b>Business data freshness</b></td><td>Hourly to nightly, set per domain</td><td>Airflow schedules with freshness alerts</td></tr>
+        <tr><td><b>Recovery</b></td><td>Restore to any point in the last 35 days; drill every quarter</td><td>WAL archive and base backups on immutable object storage</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="small muted after">Targets are proposals until data volumes are measured and the business signs them off.</p>
+</section>
+
+<section id="stack">
+  <h2>Technology choices</h2>
+  <p>Apache projects are used wherever they are the strongest option. Where another open-source tool is clearly better for the job, the table says why.</p>
+  <div class="tbl t-stack">
+    <table>
+      <thead><tr><th>Layer</th><th>Choice</th><th>Licence</th><th>Why this</th><th>Instead of</th></tr></thead>
+      <tbody>
+        <tr><td class="layer">Warehouse</td><td class="tool"><b>PostgreSQL 18</b><br><span class="small muted">run by CloudNativePG</span></td><td class="lic">PostgreSQL</td><td>Your decision. One database, a schema per domain, real foreign keys, row-level security for consent and labels, transactional DDL for one-step publishing, and no licence fees. CloudNativePG handles failover, replicas, backups and upgrades.</td><td>Microsoft SQL Server 2025 Enterprise (considered; about $87,000 a year in licences at 16 cores, and cross-database links cannot be foreign keys).</td></tr>
+        <tr><td class="layer">Landing bus</td><td class="tool"><b>Apache Kafka 4.x</b><span class="asf">Apache</span><br><span class="small muted">Strimzi operator, KRaft mode</span></td><td class="lic">Apache-2.0</td><td>One durable entry point for all data and audit events. Separates sources from warehouse downtime and allows replay. Kafka Connect runs the sinks into SQL Server and Iceberg.</td><td>Writing straight into SQL Server (draft 0.1).</td></tr>
+        <tr><td class="layer">Change data capture</td><td class="tool"><b>Debezium</b></td><td class="lic">Apache-2.0</td><td>Reads source database change logs: it sees deletes, adds almost no load on sources, and delivers data within seconds.</td><td>Pulling by timestamp, which misses deletes.</td></tr>
+        <tr><td class="layer">Other ingestion</td><td class="tool"><b>Apache NiFi 2.x</b><span class="asf">Apache</span></td><td class="lic">Apache-2.0</td><td>For sources where CDC is not allowed, plus APIs, files, HL7 v2 and FHIR. Publishes into Kafka. Its record-level provenance doubles as compliance evidence.</td><td>Apache SeaTunnel, Apache Hop, Airbyte (platform licence is not OSI open source).</td></tr>
+        <tr><td class="layer">Orchestration</td><td class="tool"><b>Apache Airflow 3.x</b><span class="asf">Apache</span></td><td class="lic">Apache-2.0</td><td>Runs dbt, reconciliation, exports and ML pipelines on a schedule or when new data lands. Retries, freshness alerts, OpenLineage.</td><td>Dagster (very good, but Airflow has the larger ecosystem and fits the Apache preference).</td></tr>
+        <tr><td class="layer">Transformation &amp; quality</td><td class="tool"><b>dbt Core + dbt-postgres</b></td><td class="lic">Apache-2.0 / MIT</td><td>SQL models, tests that check every link again before publishing, write-audit-publish, docs and lineage. Use dbt Core, not the Fusion engine, which is not open source.</td><td>Stored procedures (no tests or lineage).</td></tr>
+        <tr><td class="layer">FHIR standard &amp; validation</td><td class="tool"><b>HL7 FHIR R4 + HAPI FHIR validator</b></td><td class="lic">Apache-2.0</td><td>R4 is what most EHRs, payers and HIEs exchange today. The HAPI validator checks mapped resources against profiles and code systems before they reach the warehouse.</td><td>FHIR R5 (fewer systems support it yet).</td></tr>
+        <tr><td class="layer">Policy engine</td><td class="tool"><b>Open Policy Agent</b><br><span class="small muted">sidecar in each API pod</span></td><td class="lic">Apache-2.0</td><td>Policies as code (Rego) for FHIR Consent, security labels, purpose of use and SMART scopes. Sub-millisecond decisions with no network hop, unit-tested in CI.</td><td>Apache Ranger (no SQL Server plugin, no FHIR concepts); HAPI interceptors (cover FHIR data only).</td></tr>
+        <tr><td class="layer">Cache</td><td class="tool"><b>Valkey</b></td><td class="lic">BSD-3</td><td>Consent and label lookups, KPI results, Superset cache, online ML features. Replicated, with automatic failover.</td><td>Redis (licence changed in 2024).</td></tr>
+        <tr><td class="layer">Identity</td><td class="tool"><b>Keycloak</b><br><span class="small muted">2+ replicas</span></td><td class="lic">Apache-2.0</td><td>Single sign-on, MFA, Active Directory and LDAP federation, SMART on FHIR scopes. The gateway checks tokens with cached keys, so a Keycloak outage blocks new sign-ins but not active sessions.</td><td>Entra ID or Okta if you already run one; Keycloak can broker it.</td></tr>
+        <tr><td class="layer">API gateway</td><td class="tool"><b>Apache APISIX 3.x</b><span class="asf">Apache</span><br><span class="small muted">standalone mode</span></td><td class="lic">Apache-2.0</td><td>One front door: TLS, token validation, rate limits, mutual TLS for partners. Configuration from Git, with no etcd cluster to keep alive.</td><td>Kong OSS, Traefik.</td></tr>
+        <tr><td class="layer">Data API</td><td class="tool"><b>Python FastAPI + asyncpg</b><br><span class="small muted">3+ stateless replicas</span></td><td class="lic">MIT</td><td>Serves <code>/fhir</code> (R4 read and search, mapped from warehouse tables) and <code>/api/v1</code> (approved datasets and exports). OpenAPI docs are generated from the code.</td><td>Java with HAPI FHIR plain server: fuller FHIR search, slower to build. Planned for phase 3 if you need write-back.</td></tr>
+        <tr><td class="layer">Dashboards</td><td class="tool"><b>Apache Superset</b><span class="asf">Apache</span></td><td class="lic">Apache-2.0</td><td>Self-service charts and dashboards, Keycloak sign-in, row-level filters per role, result caching.</td><td>Metabase or Grafana (AGPL), Power BI (commercial).</td></tr>
+        <tr><td class="layer">Lakehouse</td><td class="tool"><b>Apache Iceberg + Apache Polaris</b><span class="asf">Apache</span></td><td class="lic">Apache-2.0</td><td>Full history and ML tables in an open format that Spark, Python and SQL engines all read. Snapshots make training sets reproducible. Polaris is the catalog, with per-table grants.</td><td>Keeping all history in the warehouse (costly, and it competes with the API).</td></tr>
+        <tr><td class="layer">Object storage</td><td class="tool"><b>Ceph via Rook</b><br><span class="small muted">or cloud object storage</span></td><td class="lic">LGPL / Apache-2.0</td><td>Stores Iceberg files, database backups with object lock, export files and ML artifacts. CloudNativePG archives WAL and base backups to it directly.</td><td>Apache Ozone (works, smaller community).</td></tr>
+        <tr><td class="layer">Stateful operators</td><td class="tool"><b>Strimzi, CloudNativePG</b></td><td class="lic">Apache-2.0</td><td>Failover, upgrades and backups for Kafka and for every PostgreSQL cluster: the warehouse and the metadata databases for Keycloak, Airflow, Superset and MLflow.</td><td>Running stateful services by hand.</td></tr>
+        <tr><td class="layer">Audit search &amp; logs</td><td class="tool"><b>OpenSearch + Fluent Bit</b></td><td class="lic">Apache-2.0</td><td>Indexes AuditEvents and service logs for investigations and alerts: break-glass use, bulk exports, off-hours access.</td><td>Apache Solr (works, less log tooling).</td></tr>
+        <tr><td class="layer">Metrics &amp; alerting</td><td class="tool"><b>Prometheus + Grafana</b></td><td class="lic">Apache-2.0 / AGPL-3.0</td><td>Tracks every target in the table above and alerts before it is missed: replica lag, consumer lag, failed loads, slow queries.</td><td>Apache SkyWalking (focused on application tracing).</td></tr>
+        <tr><td class="layer">Catalog &amp; lineage</td><td class="tool"><b>OpenMetadata</b><br><span class="small muted">phase 2</span></td><td class="lic">Apache-2.0</td><td>Catalog of every table and column, automatic PII tagging, glossary, lineage from Airflow, dbt and Superset.</td><td>Apache Atlas (needs HBase and Solr).</td></tr>
+        <tr><td class="layer">Secrets</td><td class="tool"><b>OpenBao</b></td><td class="lic">MPL-2.0</td><td>Database and partner credentials, short-lived SQL logins, the key for pseudonymous research IDs.</td><td>HashiCorp Vault (now under the BSL, not open source).</td></tr>
+        <tr><td class="layer">Runtime</td><td class="tool"><b>Docker Compose → Kubernetes</b><br><span class="small muted">k3s or RKE2, Helm</span></td><td class="lic">Apache-2.0</td><td>Official images and Helm charts for every component. Pod anti-affinity and disruption budgets keep replicas on separate nodes during upgrades.</td><td>—</td></tr>
+        <tr><td class="layer">CI/CD &amp; scanning</td><td class="tool"><b>GitLab CE or GitHub Actions, Trivy</b></td><td class="lic">MIT / Apache-2.0</td><td>On every change: pytest, <code>opa test</code>, <code>dbt build</code> on a throwaway PostgreSQL, FHIR validation, image scans.</td><td>—</td></tr>
+        <tr><td class="layer">Backup &amp; recovery</td><td class="tool"><b>CloudNativePG backups (Barman Cloud)</b></td><td class="lic">Apache-2.0</td><td>Continuous WAL archiving plus scheduled base backups to object-locked storage; restore to any point in time; quarterly drills.</td><td>pgBackRest (equally good outside Kubernetes).</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="databases">
+  <h2>Schemas and how they link</h2>
+  <p>Your five domains are schemas in one PostgreSQL database, <code>hdw</code>, alongside core, governance, audit, staging and mart. A query joins across domains directly, for example <code>claims.claim</code> to <code>clinical_inpatient.admission</code>. High-volume tables are partitioned by month; patient and encounter keys carry indexes for fast API lookups.</p>
+  <div class="tbl t-db">
+    <table>
+      <thead><tr><th>Schema</th><th>Holds</th><th>FHIR resources</th><th>Proposed refresh</th></tr></thead>
+      <tbody>
+        <tr><td>staging</td><td>Mirror of every source table, kept current by the Debezium sink (full change history lives in Kafka and the Iceberg archive)</td><td class="muted">—</td><td>Continuous</td></tr>
+        <tr><td>core</td><td>Enterprise patient index, pseudonymous research IDs, providers, facilities, payers, vendors, products, calendar, code sets (ICD-10, SNOMED CT, LOINC, ATC)</td><td>Patient, Practitioner, Organization, Location</td><td>With each domain load</td></tr>
+        <tr><td>clinical_inpatient</td><td>Admissions, bed days, transfers, diagnoses, procedures, medication given, vitals, discharges</td><td>Encounter (class IMP), Condition, Procedure, MedicationAdministration, Observation</td><td>Under 5 minutes</td></tr>
+        <tr><td>clinical_outpatient</td><td>Visits, appointments, no-shows, diagnoses, prescriptions, lab and imaging orders</td><td>Encounter (class AMB), Appointment, Condition, MedicationRequest, ServiceRequest, DiagnosticReport</td><td>Under 5 minutes</td></tr>
+        <tr><td>finance</td><td>General ledger, patient accounts, invoices, payments, receivables, payables, budgets, cost centres</td><td>Account, Invoice, ChargeItem, PaymentReconciliation</td><td>Hourly, plus month-end close</td></tr>
+        <tr><td>sales</td><td>Products and service packages, corporate and insurer customers, orders, price lists, targets</td><td>ChargeItemDefinition, Invoice. Most sales data has no FHIR equivalent and is served through <code>/api/v1</code>.</td><td>Hourly</td></tr>
+        <tr><td>claims</td><td>Claims and claim lines, coverage, eligibility, adjudication, denials, remittances</td><td>Claim, ClaimResponse, ExplanationOfBenefit, Coverage</td><td>Under 15 minutes</td></tr>
+        <tr><td>procurement</td><td>Suppliers, requisitions, purchase orders, goods received, stock levels, contracts, supplier invoices</td><td>SupplyRequest, SupplyDelivery, Device, Medication</td><td>Hourly</td></tr>
+        <tr><td>mart</td><td>De-identified, aggregated views for dashboards</td><td class="muted">—</td><td>After each domain publish</td></tr>
+        <tr><td>governance, audit</td><td>Access policies, consents, security labels, field masks, audit trail, data provenance, pipeline run log, data-quality scores, model register</td><td>Consent, AuditEvent, Provenance</td><td>Continuous</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>How the domains link</h3>
+  <p>Every fact row carries keys from core: PatientKey (from the enterprise patient index), ProviderKey, FacilityKey, PayerKey, VendorKey, ProductKey and DateKey. Because every domain is a schema in one database, these links are real foreign keys. dbt relationship tests check them again before each publish, so a bad load stops before it reaches the live tables.</p>
+  <div class="tbl">
+    <table>
+      <thead><tr><th>Link</th><th>Joined by</th><th>Questions it answers</th></tr></thead>
+      <tbody>
+        <tr><td><b>Clinical → Claims</b></td><td>EncounterKey on each claim line</td><td>Which admissions and visits were claimed, denied or never billed?</td></tr>
+        <tr><td><b>Claims → Finance</b></td><td>ClaimKey on remittances and payments</td><td>Days from discharge to cash; write-offs from denials.</td></tr>
+        <tr><td><b>Clinical → Finance</b></td><td>EncounterKey on charges and patient accounts</td><td>Revenue and cost per admission or visit.</td></tr>
+        <tr><td><b>Procurement → Clinical</b></td><td>ProductKey and EncounterKey on supply use</td><td>Supply and drug cost per case; stock-outs against demand.</td></tr>
+        <tr><td><b>Procurement → Finance</b></td><td>VendorKey and PO number on supplier invoices</td><td>Spend against budget; three-way match of order, receipt and invoice.</td></tr>
+        <tr><td><b>Sales → Finance</b></td><td>CustomerKey and ProductKey on orders and invoices</td><td>Revenue by product, channel and corporate client.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section id="policy">
+  <h2>The FHIR policy layer</h2>
+  <p>Policies are written once, as code, in Open Policy Agent and kept in Git. The Data API is the enforcement point: it asks OPA before every read and applies what OPA returns. The rules use FHIR's own vocabulary, so they can be explained to auditors in standard terms.</p>
+  <figure>
+    <div class="fig-scroll">
+      <svg viewBox="0 0 1040 480" role="img" aria-label="Sequence of one request. The client signs in to Keycloak and gets a token. It sends GET /fhir/Encounter to APISIX, which verifies the token and forwards it to the Data API. The Data API fetches consent and labels from Valkey, asks the OPA sidecar for a decision and gets permit plus masks, queries a PostgreSQL replica with session context, receives rows after row-level security and masking, writes an AuditEvent to Kafka with acknowledgement from all replicas, and returns a masked FHIR Bundle.">
+        <defs>
+          <marker id="s-ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="ah"/></marker>
+          <marker id="s-ahp" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="ahp"/></marker>
+        </defs>
+        <line class="d-life" x1="60" y1="50" x2="60" y2="466"/>
+        <line class="d-life" x1="190" y1="50" x2="190" y2="466"/>
+        <line class="d-life" x1="320" y1="50" x2="320" y2="466"/>
+        <line class="d-life" x1="450" y1="50" x2="450" y2="466"/>
+        <line class="d-life" x1="580" y1="50" x2="580" y2="466"/>
+        <line class="d-life" x1="710" y1="50" x2="710" y2="466"/>
+        <line class="d-life" x1="840" y1="50" x2="840" y2="466"/>
+        <line class="d-life" x1="970" y1="50" x2="970" y2="466"/>
+
+        <rect class="d-box" x="4" y="10" width="112" height="40" rx="6"/><text class="d-t" x="60" y="35" text-anchor="middle">Client app</text>
+        <rect class="d-box" x="134" y="10" width="112" height="40" rx="6"/><text class="d-t" x="190" y="35" text-anchor="middle">Keycloak</text>
+        <rect class="d-box d-apache" x="264" y="10" width="112" height="40" rx="6"/><text class="d-t" x="320" y="35" text-anchor="middle">APISIX</text>
+        <rect class="d-box" x="394" y="10" width="112" height="40" rx="6"/><text class="d-t" x="450" y="35" text-anchor="middle">Data API</text>
+        <rect class="d-policy" x="524" y="10" width="112" height="40" rx="6"/><text class="d-t" x="580" y="35" text-anchor="middle">OPA sidecar</text>
+        <rect class="d-box" x="654" y="10" width="112" height="40" rx="6"/><text class="d-t" x="710" y="35" text-anchor="middle">Valkey</text>
+        <rect class="d-box" x="784" y="10" width="112" height="40" rx="6"/><text class="d-t" x="840" y="35" text-anchor="middle">PG replica</text>
+        <rect class="d-policy" x="914" y="10" width="112" height="40" rx="6"/><text class="d-t" x="970" y="35" text-anchor="middle">Kafka · audit</text>
+
+        <line class="d-ar" x1="60" y1="84" x2="187" y2="84" marker-end="url(#s-ah)"/>
+        <text class="d-lab" x="125" y="77" text-anchor="middle">1 · sign in + MFA</text>
+        <line class="d-ar d-dash" x1="190" y1="114" x2="63" y2="114" marker-end="url(#s-ah)"/>
+        <text class="d-lab" x="125" y="107" text-anchor="middle">2 · token</text>
+        <line class="d-ar" x1="60" y1="148" x2="317" y2="148" marker-end="url(#s-ah)"/>
+        <text class="d-lab" x="190" y="141" text-anchor="middle">3 · GET /fhir/Encounter</text>
+        <line class="d-ar" x1="320" y1="180" x2="447" y2="180" marker-end="url(#s-ah)"/>
+        <text class="d-lab" x="385" y="173" text-anchor="middle">4 · verified</text>
+        <line class="d-ar" x1="450" y1="214" x2="707" y2="214" marker-end="url(#s-ah)"/>
+        <text class="d-lab" x="580" y="207" text-anchor="middle">5 · consent + labels</text>
+        <line class="d-ar d-dash" x1="710" y1="246" x2="453" y2="246" marker-end="url(#s-ah)"/>
+        <text class="d-lab" x="645" y="239" text-anchor="middle">6 · cached</text>
+        <line class="d-arp" x1="450" y1="280" x2="577" y2="280" marker-end="url(#s-ahp)"/>
+        <text class="d-labp" x="515" y="273" text-anchor="middle">7 · decide</text>
+        <line class="d-arp d-dash" x1="580" y1="312" x2="453" y2="312" marker-end="url(#s-ahp)"/>
+        <text class="d-labp" x="515" y="305" text-anchor="middle">8 · permit + masks</text>
+        <line class="d-ar" x1="450" y1="346" x2="837" y2="346" marker-end="url(#s-ah)"/>
+        <text class="d-lab" x="645" y="339" text-anchor="middle">9 · query + session context</text>
+        <line class="d-ar d-dash" x1="840" y1="378" x2="453" y2="378" marker-end="url(#s-ah)"/>
+        <text class="d-lab" x="645" y="371" text-anchor="middle">10 · rows after RLS + masks</text>
+        <line class="d-arp" x1="450" y1="412" x2="967" y2="412" marker-end="url(#s-ahp)"/>
+        <text class="d-labp" x="710" y="405" text-anchor="middle">11 · AuditEvent, all replicas confirm</text>
+        <line class="d-ar d-dash" x1="450" y1="446" x2="63" y2="446" marker-end="url(#s-ah)"/>
+        <text class="d-lab" x="255" y="439" text-anchor="middle">12 · FHIR Bundle, masked</text>
+      </svg>
+    </div>
+    <figcaption>A clinician reading encounters for treatment. OPA runs inside the API pod, so the decision adds no network hop. If OPA denies the request, the API returns 403 and still records the AuditEvent. If the AuditEvent cannot be recorded, the request fails.</figcaption>
+  </figure>
+
+  <h3>What OPA checks, in order</h3>
+  <ol class="checks">
+    <li><div><b>Scope.</b> Does the token carry a SMART scope for this resource, such as <code>user/Encounter.rs</code>?</div></li>
+    <li><div><b>Role.</b> Does the caller's role allow this resource type and action?</div></li>
+    <li><div><b>Purpose of use.</b> Is the declared purpose allowed for that role? Codes come from HL7 v3: <code>TREAT</code> treatment, <code>HPAYMT</code> payment, <code>HOPERAT</code> operations, <code>HRESCH</code> research and model training, <code>ETREAT</code> emergency.</div></li>
+    <li><div><b>Consent.</b> For a single patient, does an active FHIR Consent deny this purpose or this recipient? For searches over many patients, the same restrictions are applied as a filter inside the SQL query.</div></li>
+    <li><div><b>Sensitivity.</b> Do the record's security labels exceed the caller's clearance? Examples: confidentiality <code>R</code> (restricted) and <code>V</code> (very restricted), and sensitivity tags such as <code>HIV</code>, <code>PSY</code> (mental health) and <code>ETH</code> (substance use).</div></li>
+    <li><div><b>Minimum necessary.</b> Which fields must be removed or generalised for this caller: name, national ID, address, phone, exact birth date?</div></li>
+  </ol>
+
+  <h3>Example policy</h3>
+  <pre class="code"><span class="k">package</span> hdw.fhir.authz
+
+<span class="k">default</span> allow := false
+
+allow <span class="k">if</span> {
+    scope_ok
+    role_permits
+    purpose_ok
+    <span class="k">not</span> consent_denies
+    <span class="k">not</span> above_clearance
+}
+
+consent_denies <span class="k">if</span> {
+    <span class="k">some</span> c <span class="k">in</span> input.consents          <span class="c"># fetched from Valkey by the API</span>
+    c.status == "active"
+    c.provision.type == "deny"
+    input.purpose <span class="k">in</span> c.provision.purpose
+    input.purpose != "ETREAT"           <span class="c"># break-glass: allowed, alerted, reviewed</span>
+}
+
+masks <span class="k">contains</span> field <span class="k">if</span> {
+    <span class="k">not</span> phi_cleared
+    <span class="k">some</span> field <span class="k">in</span> data.masks[input.resource_type]
+}
+
+<span class="c"># scope_ok, role_permits, purpose_ok, above_clearance and phi_cleared follow the same pattern</span></pre>
+
+  <h3>Who sees what</h3>
+  <p>A starting matrix for review. Roles live in Keycloak; the matrix lives in Git with the policies (<code>policy/hdw/data.json</code>) and ships in the OPA bundle.</p>
+  <div class="tbl t-matrix">
+    <table>
+      <thead><tr><th>Role</th><th>Inpatient</th><th>Outpatient</th><th>Claims</th><th>Finance</th><th>Sales</th><th>Procurement</th><th>Audit log</th></tr></thead>
+      <tbody>
+        <tr><td><b>Clinician / nurse</b></td><td><span class="chip c-full">Care team</span></td><td><span class="chip c-full">Care team</span></td><td><span class="c-none">—</span></td><td><span class="c-none">—</span></td><td><span class="c-none">—</span></td><td><span class="c-none">—</span></td><td><span class="c-none">—</span></td></tr>
+        <tr><td><b>Claims &amp; billing</b></td><td><span class="chip c-limit">Coded</span></td><td><span class="chip c-limit">Coded</span></td><td><span class="chip c-full">Full</span></td><td><span class="chip c-full">Full</span></td><td><span class="c-none">—</span></td><td><span class="c-none">—</span></td><td><span class="c-none">—</span></td></tr>
+        <tr><td><b>Finance analyst</b></td><td><span class="chip c-agg">Aggregate</span></td><td><span class="chip c-agg">Aggregate</span></td><td><span class="chip c-limit">Masked</span></td><td><span class="chip c-full">Full</span></td><td><span class="chip c-agg">Aggregate</span></td><td><span class="chip c-agg">Aggregate</span></td><td><span class="c-none">—</span></td></tr>
+        <tr><td><b>Sales analyst</b></td><td><span class="c-none">—</span></td><td><span class="chip c-agg">Aggregate</span></td><td><span class="c-none">—</span></td><td><span class="chip c-agg">Aggregate</span></td><td><span class="chip c-full">Full</span></td><td><span class="c-none">—</span></td><td><span class="c-none">—</span></td></tr>
+        <tr><td><b>Procurement officer</b></td><td><span class="chip c-agg">Aggregate</span></td><td><span class="chip c-agg">Aggregate</span></td><td><span class="c-none">—</span></td><td><span class="chip c-agg">Aggregate</span></td><td><span class="c-none">—</span></td><td><span class="chip c-full">Full</span></td><td><span class="c-none">—</span></td></tr>
+        <tr><td><b>Executive</b></td><td><span class="chip c-agg">Aggregate</span></td><td><span class="chip c-agg">Aggregate</span></td><td><span class="chip c-agg">Aggregate</span></td><td><span class="chip c-agg">Aggregate</span></td><td><span class="chip c-agg">Aggregate</span></td><td><span class="chip c-agg">Aggregate</span></td><td><span class="c-none">—</span></td></tr>
+        <tr><td><b>Data scientist / researcher</b></td><td><span class="chip c-limit">De-identified</span></td><td><span class="chip c-limit">De-identified</span></td><td><span class="chip c-limit">De-identified</span></td><td><span class="chip c-limit">Masked</span></td><td><span class="chip c-full">Full</span></td><td><span class="chip c-full">Full</span></td><td><span class="c-none">—</span></td></tr>
+        <tr><td><b>Partner / HIE</b></td><td><span class="chip c-limit">Consent</span></td><td><span class="chip c-limit">Consent</span></td><td><span class="chip c-full">Own members</span></td><td><span class="c-none">—</span></td><td><span class="c-none">—</span></td><td><span class="c-none">—</span></td><td><span class="c-none">—</span></td></tr>
+        <tr><td><b>Compliance auditor</b></td><td><span class="c-none">—</span></td><td><span class="c-none">—</span></td><td><span class="c-none">—</span></td><td><span class="c-none">—</span></td><td><span class="c-none">—</span></td><td><span class="c-none">—</span></td><td><span class="chip c-full">Full</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="legend">
+    <span><b>Care team</b> identified records for patients under their care, at their facility</span>
+    <span><b>Full</b> identified records within the role's domain</span>
+    <span><b>Coded</b> diagnosis and procedure codes and dates, no notes or contact details</span>
+    <span><b>Masked</b> patient identifiers hidden</span>
+    <span><b>De-identified</b> no direct identifiers, consented patients only, in the lakehouse</span>
+    <span><b>Consent</b> only patients whose Consent permits sharing with that partner</span>
+    <span><b>Aggregate</b> counts and totals from mart</span>
+  </div>
+  <div class="callout">
+    <p><b>Break-glass.</b> In an emergency a clinician can override a consent restriction by declaring purpose <code>ETREAT</code>. Access is granted, the compliance team is alerted in real time, and the access must be reviewed afterwards.</p>
+  </div>
+</section>
+
+<section id="pipeline">
+  <h2>Data pipeline</h2>
+  <p>Each source follows the same six stages. Kafka holds everything that arrives, so any stage can be re-run from any point in the last seven days without touching the source again.</p>
+  <ol class="steps">
+    <li><div><span class="stage">Capture</span>Debezium reads each source's change log. Sources without CDC are polled by NiFi with an overlap window, so late rows are not skipped. Both write to Kafka. Credentials come from OpenBao.</div></li>
+    <li><div><span class="stage">Land</span>Kafka Connect writes every event to staging and to the Iceberg raw archive, tagged with source, batch ID, event time and a row hash.</div></li>
+    <li><div><span class="stage">Validate</span>Schema and data-quality checks run, and rows that map to FHIR go through the HAPI validator. Failing rows go to a quarantine table with the reason. A schema change at a source quarantines that source's rows instead of failing every load.</div></li>
+    <li><div><span class="stage">Conform</span>dbt matches each source patient ID to the enterprise patient index, maps local codes to standard terminologies, keeps dimension history, and stamps every fact with event time, source-recorded time and load time.</div></li>
+    <li><div><span class="stage">Publish</span>dbt builds into a shadow schema, runs the cross-database tests, then swaps the tested tables in. The swap is one PostgreSQL transaction across every schema.</div></li>
+    <li><div><span class="stage">Record</span>A FHIR Provenance record and data-quality scores are written for the batch. Airflow alerts on failure or when a domain misses its freshness target.</div></li>
+  </ol>
+  <p class="after">Every night a reconciliation job compares row counts and hashes with each source and reports any drift.</p>
+  <h3>Adding a new source</h3>
+  <p>Store the connection in OpenBao, add a Debezium connector (or a NiFi flow from the template if CDC is not allowed), add a mapping file and a dbt staging model with tests, then register the dataset in the policy catalogue. The API and dashboards pick it up with no code changes.</p>
+</section>
+
+<section id="ml">
+  <h2>Ready for AI and ML</h2>
+  <p>ML work scans years of history, needs training sets that can be rebuilt exactly, and must not slow the API or dashboards. So ML runs in its own zone on open formats. It is fed from Kafka and from a nightly mirror of the secondary, and never queries the primary.</p>
+
+  <h3>Built in from phase 1, because it is costly to add later</h3>
+  <ol class="built">
+    <li><div><b>Full history.</b> Every event is archived to Iceberg from day one. History that was never kept cannot be recovered later.</div></li>
+    <li><div><b>Three timestamps on every fact:</b> when it happened, when the source recorded it, and when it was loaded. Features can then be computed as they were known at the time, which stops future information leaking into training data.</div></li>
+    <li><div><b>Dimension history.</b> Patients, providers, payers and products keep valid-from and valid-to dates.</div></li>
+    <li><div><b>Standard codes:</b> ICD-10, SNOMED CT, LOINC and ATC. Models trained on local codes do not carry over between facilities.</div></li>
+    <li><div><b>Pseudonymous research ID</b> for each patient: a keyed hash of the enterprise patient ID, with the key held in OpenBao. De-identified tables still join to each other, but not back to a person.</div></li>
+    <li><div><b>Consent for secondary use</b> recorded in FHIR Consent, so training sets exclude patients who opted out.</div></li>
+    <li><div><b>Data-quality scores per batch</b>, so a drop in model accuracy can be traced back to a source problem.</div></li>
+  </ol>
+
+  <h3>ML platform, phase 2</h3>
+  <div class="tbl t-ml">
+    <table>
+      <thead><tr><th>Need</th><th>Tool</th><th>Licence</th><th>Role</th></tr></thead>
+      <tbody>
+        <tr><td class="layer">Feature engineering</td><td class="tool"><b>Apache Spark</b><span class="asf">Apache</span></td><td class="lic">Apache-2.0</td><td>Large joins and aggregations over Iceberg tables; builds the de-identified ML tables. Runs on the ML node pool.</td></tr>
+        <tr><td class="layer">Notebooks</td><td class="tool"><b>JupyterHub</b></td><td class="lic">BSD-3</td><td>Runs inside the secure zone with Keycloak sign-in. Data never goes to laptops.</td></tr>
+        <tr><td class="layer">Experiments &amp; registry</td><td class="tool"><b>MLflow</b></td><td class="lic">Apache-2.0</td><td>Records each run with the Iceberg snapshot it trained on, its metrics and the model. Models move from staging to production only after sign-off.</td></tr>
+        <tr><td class="layer">Feature store</td><td class="tool"><b>Feast</b></td><td class="lic">Apache-2.0</td><td>Builds point-in-time-correct training sets; serves features from Valkey for real-time scoring.</td></tr>
+        <tr><td class="layer">Model serving</td><td class="tool"><b>KServe</b></td><td class="lic">Apache-2.0</td><td>Autoscaled model endpoints behind APISIX and OPA. Clinical predictions are stored as FHIR RiskAssessment with Provenance.</td></tr>
+        <tr><td class="layer">Model monitoring</td><td class="tool"><b>Evidently</b></td><td class="lic">Apache-2.0</td><td>Data drift, prediction drift, and accuracy by patient subgroup, to catch bias.</td></tr>
+        <tr><td class="layer">Research data model</td><td class="tool"><b>OMOP CDM + OHDSI tools</b><br><span class="small muted">phase 3</span></td><td class="lic">Apache-2.0</td><td>The standard data model for clinical research and ML. OHDSI tools run on PostgreSQL and Spark, so published studies can be repeated on your data.</td></tr>
+        <tr><td class="layer">Text &amp; generative AI</td><td class="tool"><b>pgvector, vLLM, Presidio</b><br><span class="small muted">phase 3</span></td><td class="lic">PostgreSQL / Apache-2.0 / MIT</td><td>Search over clinical notes with self-hosted models, so patient data stays in-house. Presidio removes identifiers from notes before they are embedded.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>First use cases each database supports</h3>
+  <div class="usecases">
+    <div><p class="eyebrow">Inpatient</p><p>30-day readmission risk at discharge; length-of-stay and bed-demand forecasts.</p></div>
+    <div><p class="eyebrow">Outpatient</p><p>No-show prediction for appointment overbooking; clinic demand by day and hour.</p></div>
+    <div><p class="eyebrow">Claims</p><p>Denial risk before submission; anomaly detection for possible fraud or coding errors.</p></div>
+    <div><p class="eyebrow">Finance</p><p>Cash-flow and revenue forecasts; days-to-payment by payer.</p></div>
+    <div><p class="eyebrow">Sales</p><p>Demand forecasts by product and channel; corporate-client churn.</p></div>
+    <div><p class="eyebrow">Procurement</p><p>Stock-out prediction and reorder points driven by clinical demand; supplier price anomalies.</p></div>
+  </div>
+
+  <h3>Guardrails</h3>
+  <ul>
+    <li>Training uses only de-identified, consent-filtered lakehouse tables. Each training set is recorded with its snapshot ID and a Provenance record.</li>
+    <li>Every model has a model card and a subgroup performance review, and gets human sign-off before clinical use. Check whether a model counts as a regulated medical device in your jurisdiction.</li>
+    <li>Reading a prediction about a patient is audited like any other patient-data read.</li>
+  </ul>
+</section>
+
+<section id="api">
+  <h2>API</h2>
+  <p>One base URL behind APISIX. Every call needs a Keycloak token; patient-level calls also need an <code>X-Purpose-Of-Use</code> header. OpenAPI documentation is generated from the code.</p>
+  <div class="tbl t-api">
+    <table>
+      <thead><tr><th>Endpoint</th><th>Returns</th></tr></thead>
+      <tbody>
+        <tr><td>GET /fhir/metadata</td><td>FHIR CapabilityStatement: which resources and search parameters are supported</td></tr>
+        <tr><td>GET /fhir/{type}?patient=&amp;date=&amp;_count=</td><td>FHIR search results as a Bundle, paged</td></tr>
+        <tr><td>GET /fhir/{type}/{id}</td><td>One FHIR resource, including RiskAssessment for model predictions</td></tr>
+        <tr><td>GET /api/v1/catalog</td><td>The datasets this caller is allowed to see, with their columns and filterable fields</td></tr>
+        <tr><td>GET /api/v1/datasets/{domain}/{name}</td><td>Rows from any approved table or view, with column selection, filters, sorting and keyset paging</td></tr>
+        <tr><td>POST /api/v1/exports</td><td>Starts a large extract as a background job; returns a link to Parquet files when ready</td></tr>
+        <tr><td>GET /api/v1/kpis/{domain}</td><td>Headline figures for dashboards and apps, served from cache</td></tr>
+        <tr><td>GET /api/v1/audit</td><td>Audit trail search, compliance role only</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="small muted after">Table and column names are never taken from the request as raw SQL. The API only exposes datasets registered in the catalogue, checks column names against it, and passes filter values as query parameters.</p>
+</section>
+
+<section id="security">
+  <h2>Security and compliance controls</h2>
+  <div class="tbl">
+    <table>
+      <thead><tr><th>Requirement</th><th>How it is met</th></tr></thead>
+      <tbody>
+        <tr><td><b>Access control</b></td><td>Keycloak with MFA; OPA checks of role, scope, purpose and consent; PostgreSQL row-level security. End users never get database logins.</td></tr>
+        <tr><td><b>Minimum necessary</b></td><td>Field masks returned by OPA and applied by the API from column tags in the catalogue; dashboards read only de-identified marts through a login that cannot see any other schema.</td></tr>
+        <tr><td><b>Consent</b></td><td>FHIR Consent enforced on every patient-level request and inside multi-patient queries. Break-glass limited to clinicians, alerted and reviewed.</td></tr>
+        <tr><td><b>Audit</b></td><td>A FHIR AuditEvent for every API call (who, what, when, why, outcome), delivered through Kafka so none are lost. pgAudit for direct database access (to enable in production). NiFi provenance for data movement. Retain at least six years, or longer if your regulator requires it.</td></tr>
+        <tr><td><b>Integrity</b></td><td>Row hashes on landing, nightly source reconciliation, dbt tests, write-audit-publish, a Provenance record per batch.</td></tr>
+        <tr><td><b>Encryption</b></td><td>TLS 1.2 or later everywhere, mutual TLS for partners; encrypted volumes at rest; column encryption for national ID numbers with pgcrypto (planned); encrypted backups; encrypted Kafka and object storage disks.</td></tr>
+        <tr><td><b>Availability &amp; recovery</b></td><td>Synchronous replica with automatic failover, DR replica at a second site, immutable backups, quarterly restore drills.</td></tr>
+        <tr><td><b>AI and ML</b></td><td>Training only on de-identified, consent-filtered data; training sets recorded with snapshot ID and Provenance; model approval before clinical use; prediction reads audited.</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="small muted after">These controls map to the HIPAA Security Rule, GDPR and most national health-data and data-protection laws. Confirm the mapping and the retention periods with your compliance officer.</p>
+</section>
+
+<section id="deploy">
+  <h2>Deployment</h2>
+  <p>Three network zones. The edge zone holds only APISIX. The application zone runs the services on Kubernetes. The data zone holds PostgreSQL and accepts connections only from the application zone. Administrators connect through a bastion host with MFA.</p>
+  <div class="tbl">
+    <table>
+      <thead><tr><th>Environment</th><th>Runs</th><th>Starting size</th></tr></thead>
+      <tbody>
+        <tr><td><b>Developer machine</b></td><td>Docker Compose profiles: <code>core</code> (PostgreSQL, Kafka, Data API, OPA, Valkey), <code>pipeline</code> (demo source, Debezium, dbt), <code>identity</code> (Keycloak, APISIX), <code>bi</code> (Superset), <code>orchestration</code> (Airflow)</td><td>Measured: about 1.5 GB for core plus pipeline; add about 0.7 GB for identity and 1 GB for Superset</td></tr>
+        <tr><td><b>Database, main site</b></td><td>PostgreSQL primary and synchronous replica (CloudNativePG) on dedicated nodes, with separate volumes for data and WAL</td><td>16 vCPU, 128 GB RAM, NVMe storage, each</td></tr>
+        <tr><td><b>Database, second site</b></td><td>CloudNativePG replica cluster (asynchronous)</td><td>Same as the main site</td></tr>
+        <tr><td><b>Kubernetes, platform pool</b></td><td>APISIX, Keycloak, Data API, Superset, Airflow, NiFi, monitoring</td><td>3 nodes of 8 vCPU and 32 GB RAM</td></tr>
+        <tr><td><b>Kubernetes, data pool</b></td><td>Kafka, OpenSearch, Valkey, PostgreSQL metadata databases</td><td>3 nodes of 16 vCPU and 64 GB RAM, local NVMe</td></tr>
+        <tr><td><b>Kubernetes, ML pool</b> (phase 2)</td><td>Spark, JupyterHub, MLflow, Feast, KServe</td><td>2 nodes of 32 vCPU and 128 GB RAM; GPU nodes only for deep learning or self-hosted language models</td></tr>
+        <tr><td><b>Object storage</b></td><td>Ceph cluster, or cloud object storage</td><td>3 or more nodes, sized to about three years of raw data plus backups</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="small muted after">No database licences are needed. All sizes are starting points to revise once real volumes are measured.</p>
+</section>
+
+<section id="roadmap">
+  <h2>Delivery phases</h2>
+  <p>Phases 1 and 2 run in parallel as a 3-week pilot on one test server. Week 1: test server, backups, Airflow, and the ML workbench with de-identified training tables. Week 2: one real source, raw archive, FHIR validation, and readmission model version 1. Week 3: monitoring, restore drill and handover, plus a policy-checked prediction endpoint. Day 15: demo and go or no-go review. Kubernetes, failover, further sources, Feast, Spark and KServe move after the pilot.</p>
+  <div class="phases">
+    <div>
+      <p class="eyebrow">Phase 1</p>
+      <h3>Reliable foundation</h3>
+      <ul>
+        <li>One PostgreSQL database with a schema per domain, run by CloudNativePG with a synchronous replica; DR replica cluster if a second site is ready</li>
+        <li>Kafka landing bus, Debezium for CDC-capable sources, NiFi for the rest</li>
+        <li>Iceberg raw archive on object storage; immutable backups</li>
+        <li>dbt with write-audit-publish and nightly reconciliation</li>
+        <li>OPA sidecar policies, row-level consent filtering, audit through Kafka</li>
+        <li>Data API with Valkey cache; Keycloak and APISIX</li>
+        <li>Superset dashboards: inpatient census and length of stay, outpatient visits, revenue against expense, claim denial rate, sales by product, procurement spend</li>
+        <li>Monitoring and alerts for every target</li>
+      </ul>
+    </div>
+    <div>
+      <p class="eyebrow">Phase 2</p>
+      <h3>ML and governance</h3>
+      <ul>
+        <li>ML zone: Spark, JupyterHub, MLflow, Feast, KServe, Evidently</li>
+        <li>De-identified ML tables and the first two use cases</li>
+        <li>DR replica, if not done in phase 1</li>
+        <li>OpenMetadata catalog with PII tagging</li>
+        <li>OpenSearch audit dashboards and alerts</li>
+        <li>Remaining source systems</li>
+      </ul>
+    </div>
+    <div>
+      <p class="eyebrow">Phase 3</p>
+      <h3>Interoperability and advanced AI</h3>
+      <ul>
+        <li>HAPI FHIR JPA server for exchange with HIEs and payers: write-back, subscriptions, Bulk export</li>
+        <li>OMOP research data model</li>
+        <li>Clinical notes search and generative AI with self-hosted models</li>
+        <li>Apache Doris as a fast analytics layer, only if dashboards outgrow PostgreSQL</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section id="cost">
+  <h2>Cost breakdown</h2>
+  <h3 style="margin-top:8px">Minimum to start testing</h3>
+  <p>Testing needs no Kubernetes, failover or second site: the whole stack already runs in Docker Compose on one machine. Infrastructure costs $0 to about $325 a month, with no licence fees.</p>
+  <div class="tbl">
+    <table>
+      <thead><tr><th>Setup</th><th>What runs</th><th>Per month (USD)</th><th>Good for</th></tr></thead>
+      <tbody>
+        <tr><td><b>Your own machine</b></td><td>Everything in Docker Compose on a 32 GB workstation</td><td>$0, plus a RAM upgrade if needed</td><td>One developer, synthetic data</td></tr>
+        <tr><td><b>One cloud server, office hours</b></td><td>8 vCPU / 32 GB, 250 GB disk, 200 GB object storage, on 10 h &times; 22 days</td><td>about $130</td><td>Team testing, synthetic data</td></tr>
+        <tr><td><b>One cloud server, always on</b></td><td>The same server, 24/7</td><td>about $325; about $240 with a 1-year savings plan</td><td>Shared test environment, demos</td></tr>
+        <tr><td><b>Small pilot with failover</b></td><td>2 database servers (4 vCPU / 32 GB) + 1 application server (8 vCPU / 32 GB)</td><td>about $780</td><td>Pilot on de-identified real data</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="small muted after">The 3-week pilot running phases 1 and 2 in parallel needs 4 people, about 2.5 person-months: a data or platform engineer, a backend and FHIR engineer, an ML engineer and a part-time compliance lead. One always-on cloud server for the 3 weeks costs about $230. Use synthetic or de-identified data only on test servers.</p>
+  <h3>Full production estimate</h3>
+  <p>The open-source tools cost nothing to license. The money goes on people and the servers everything runs on; SQL Server is shown only for comparison. Change the options to compare scenarios; the totals and the table update together.</p>
+  <div class="controls">
+    <label for="c-db">Database
+      <select id="c-db"><option value="pg" selected>PostgreSQL (chosen)</option><option value="sql">SQL Server Enterprise</option></select>
+    </label>
+    <label for="c-host">Hosting
+      <select id="c-host"><option value="cloud" selected>Cloud</option><option value="onprem">On-premises</option></select>
+    </label>
+    <label for="c-scope">Scope
+      <select id="c-scope"><option value="1">Phase 1</option><option value="12" selected>Phases 1 and 2, with ML</option></select>
+    </label>
+    <label for="c-cores">Cores per database server
+      <select id="c-cores"><option value="8">8</option><option value="16" selected>16</option></select>
+    </label>
+    <label for="c-rate">Monthly cost per person (USD)
+      <input id="c-rate" type="number" min="0" step="500" value="6000" inputmode="numeric">
+    </label>
+  </div>
+  <div class="tiles" aria-live="polite">
+    <div><span class="eyebrow">One-time setup</span><div class="v" id="t-once">—</div><span class="s" id="t-once-s">build, training, contingency</span></div>
+    <div><span class="eyebrow">Running, per year</span><div class="v" id="t-year">—</div><span class="s">from go-live, including the team</span></div>
+    <div><span class="eyebrow">Licences + infra, per year</span><div class="v" id="t-infra">—</div><span class="s">excluding people</span></div>
+    <div><span class="eyebrow">Three-year total</span><div class="v" id="t-3y">—</div><span class="s">setup plus three years running</span></div>
+  </div>
+  <div class="tbl t-cost">
+    <table>
+      <thead><tr><th>Item</th><th class="amt">One-time</th><th class="amt">Per year</th><th>Basis</th></tr></thead>
+      <tbody id="cost-rows"></tbody>
+    </table>
+  </div>
+  <p class="small muted after">List prices in US dollars as of November 2026, before discounts and tax. The SQL Server comparison uses Microsoft's 2025 subscription price of $5,434 per Enterprise two-core pack per year. Cloud uses AWS us-east-1 on-demand Linux prices; other providers and regions differ by roughly 20% either way. On-premises hardware prices are typical figures, and memory prices have been volatile, so get vendor quotes. Running costs assume a full year after go-live. The $6,000 monthly cost per person is only an example: enter your own salary-plus-overheads figure, because people are the largest cost and rates vary widely by country. Treat every figure as ±30% until volumes are measured and quotes are in.</p>
+
+  <h3>Ways to bring the cost down</h3>
+  <ul>
+    <li><b>Start at 8 cores per database server</b> and add cores as volumes grow.</li>
+    <li><b>Commit to 1- or 3-year cloud savings plans</b> for steady servers: compute becomes roughly 30% to 50% cheaper.</li>
+    <li><b>Turn dev and test off outside working hours:</b> about 60% off their cost.</li>
+    <li><b>Run ML training on spot capacity:</b> typically 60–70% cheaper for jobs that can restart.</li>
+    <li><b>Ask your Microsoft reseller about agreement or sector discounts.</b> Large buyers rarely pay list price.</li>
+  </ul>
+  <h3>Not included</h3>
+  <p>Fees from source-system vendors for interfaces or for enabling change-data-capture, data clean-up in source systems, GPU servers, commercial support contracts for the open-source tools, taxes and currency conversion.</p>
+</section>
+
+<section id="decisions">
+  <h2>Decisions</h2>
+  <p>Decided on 6 November 2026: PostgreSQL, and the recommended default for everything else.</p>
+  <ol class="decisions">
+    <li><div><b>Database engine.</b> PostgreSQL or Microsoft SQL Server?<span class="rec"><b>Decided:</b> PostgreSQL 18 with CloudNativePG. No licence fees, and the five domains become schemas in one database with real foreign keys between them.</span></div></li>
+    <li><div><b>Second site.</b> Is there a second data centre or cloud region for the DR replica?<span class="rec"><b>Decided (default):</b> yes, in phase 1 if one exists; otherwise immutable off-site backups until it does.</span></div></li>
+    <li><div><b>FHIR profiles.</b> Base R4 only, the International Patient Summary, or your national implementation guide?<span class="rec"><b>Decided (default):</b> base R4 now, adopting the national guide where one exists.</span></div></li>
+    <li><div><b>Hosting.</b> On-premises, cloud or hybrid?<span class="rec"><b>Decided (default):</b> none. This depends on your data-residency rules.</span></div></li>
+    <li><div><b>Directory.</b> Is there an existing Active Directory or LDAP for Keycloak to connect to?<span class="rec"><b>Decided (default):</b> connect to it if it exists, so staff keep one login.</span></div></li>
+    <li><div><b>Source inventory.</b> Which system feeds each domain, what database does each run on, and does its owner allow change-data-capture?<span class="rec"><b>Decided (default):</b> build phase 1 against a sample source, then point it at your real systems.</span></div></li>
+    <li><div><b>First ML use cases.</b> Which two use cases matter most?<span class="rec"><b>Decided (default):</b> readmission risk (inpatient) and claim denial risk (claims). Both have clear payback and use data phase 1 already collects.</span></div></li>
+  </ol>
+</section>
+
+<section id="glossary">
+  <h2>Glossary</h2>
+  <p>Every abbreviation and specialist term used on this page.</p>
+  <label for="g-filter" class="eyebrow">Filter</label>
+  <input id="g-filter" class="gfilter" type="search" placeholder="Type a term, such as RLS or consent" autocomplete="off">
+  <div id="g-body">
+
+    <h3 class="g-cat">Healthcare and FHIR</h3>
+    <dl class="gloss">
+      <div><dt>AMB <span class="exp">ambulatory</span></dt><dd>FHIR's code for an outpatient encounter.</dd></div>
+      <div><dt>ATC <span class="exp">Anatomical Therapeutic Chemical</span></dt><dd>WHO's classification system for medicines.</dd></div>
+      <div><dt>AuditEvent</dt><dd>FHIR record of who accessed which data, when, why, and with what outcome.</dd></div>
+      <div><dt>Break-glass</dt><dd>Emergency override that grants access despite a restriction, raises an alert and must be reviewed afterwards.</dd></div>
+      <div><dt>Bulk export</dt><dd>FHIR's standard way to export large data sets as files instead of page by page.</dd></div>
+      <div><dt>Bundle</dt><dd>FHIR container that returns several resources at once, such as search results.</dd></div>
+      <div><dt>CapabilityStatement</dt><dd>FHIR resource describing what a FHIR server supports.</dd></div>
+      <div><dt>Care team</dt><dd>The clinicians currently responsible for a patient.</dd></div>
+      <div><dt>Consent</dt><dd>FHIR record of a patient's permission, or refusal, for a particular use of their data.</dd></div>
+      <div><dt>EHR <span class="exp">electronic health record</span></dt><dd>The system clinicians use to record patient care.</dd></div>
+      <div><dt>Encounter</dt><dd>FHIR record of a patient's contact with care: an admission, a clinic visit or a teleconsultation.</dd></div>
+      <div><dt>Enterprise patient index</dt><dd>Master list linking all of a patient's IDs across systems to one identity. Also called an EMPI or MPI.</dd></div>
+      <div><dt>FHIR <span class="exp">Fast Healthcare Interoperability Resources</span></dt><dd>HL7's standard for exchanging health data through web APIs.</dd></div>
+      <div><dt>FHIR R4</dt><dd>Release 4 (version 4.0.1) of FHIR, the most widely used version.</dd></div>
+      <div><dt>FHIR resource</dt><dd>A standard record type such as Patient, Encounter, Claim or Invoice.</dd></div>
+      <div><dt>HAPI FHIR</dt><dd>Open-source Java implementation of FHIR, including a validator and a server.</dd></div>
+      <div><dt>HIE <span class="exp">health information exchange</span></dt><dd>A network that shares patient records between organisations.</dd></div>
+      <div><dt>HIS <span class="exp">hospital information system</span></dt><dd>The main administrative and clinical system of a hospital.</dd></div>
+      <div><dt>HL7 <span class="exp">Health Level Seven International</span></dt><dd>The standards body behind FHIR.</dd></div>
+      <div><dt>HL7 v2</dt><dd>Older message format still used by many hospital systems for admissions, lab results and orders.</dd></div>
+      <div><dt>ICD-10</dt><dd>WHO's International Classification of Diseases, 10th revision.</dd></div>
+      <div><dt>IMP <span class="exp">inpatient</span></dt><dd>FHIR's code for an inpatient encounter.</dd></div>
+      <div><dt>Implementation guide</dt><dd>A set of FHIR rules for one country or programme.</dd></div>
+      <div><dt>IPS <span class="exp">International Patient Summary</span></dt><dd>An international FHIR implementation guide for patient summaries.</dd></div>
+      <div><dt>LOINC</dt><dd>Standard codes for lab tests and clinical measurements.</dd></div>
+      <div><dt>OHDSI <span class="exp">Observational Health Data Sciences and Informatics</span></dt><dd>The community that builds research tools on the OMOP model.</dd></div>
+      <div><dt>OMOP CDM <span class="exp">Observational Medical Outcomes Partnership Common Data Model</span></dt><dd>The standard data model for clinical research.</dd></div>
+      <div><dt>Profile</dt><dd>Rules that narrow a FHIR resource for a specific use.</dd></div>
+      <div><dt>Provenance</dt><dd>FHIR record of where data came from and how it was produced.</dd></div>
+      <div><dt>Purpose of use</dt><dd>The declared reason for a data request. HL7 codes used here: TREAT (treatment), HPAYMT (payment), HOPERAT (operations), HRESCH (research), ETREAT (emergency treatment).</dd></div>
+      <div><dt>RiskAssessment</dt><dd>FHIR resource for a predicted risk; used here to store model predictions.</dd></div>
+      <div><dt>Security label</dt><dd>Tag marking how confidential or sensitive a record is, such as R (restricted), V (very restricted), HIV, PSY (mental health) or ETH (substance use).</dd></div>
+      <div><dt>SMART on FHIR</dt><dd>Standard for authorising apps to use FHIR data, built on OAuth 2.0.</dd></div>
+      <div><dt>SMART scope</dt><dd>A permission inside a token, such as <code>user/Encounter.rs</code>: read and search encounters.</dd></div>
+      <div><dt>SNOMED CT</dt><dd>Detailed clinical terminology for diagnoses, findings and procedures.</dd></div>
+    </dl>
+
+    <h3 class="g-cat">Business systems</h3>
+    <dl class="gloss">
+      <div><dt>CRM <span class="exp">customer relationship management</span></dt><dd>System that tracks customers, contacts and sales.</dd></div>
+      <div><dt>ERP <span class="exp">enterprise resource planning</span></dt><dd>Software for finance, purchasing and stock.</dd></div>
+      <div><dt>LIS / RIS</dt><dd>Laboratory and radiology information systems.</dd></div>
+      <div><dt>PO <span class="exp">purchase order</span></dt><dd>A buyer's formal order to a supplier.</dd></div>
+      <div><dt>POS <span class="exp">point of sale</span></dt><dd>Tills and payment systems, for example in a pharmacy.</dd></div>
+      <div><dt>Three-way match</dt><dd>Checking that an order, its delivery receipt and the supplier's invoice agree before paying.</dd></div>
+    </dl>
+
+    <h3 class="g-cat">Data and databases</h3>
+    <dl class="gloss">
+      <div><dt>BRIN index</dt><dd>A tiny index for columns that grow in order, such as dates; fast range scans on huge tables.</dd></div>
+      <div><dt>MVCC <span class="exp">multi-version concurrency control</span></dt><dd>How PostgreSQL lets readers and writers work at the same time without blocking each other.</dd></div>
+      <div><dt>pgAudit</dt><dd>PostgreSQL extension that logs who ran which statement, for compliance.</dd></div>
+      <div><dt>pgcrypto</dt><dd>PostgreSQL extension for hashing and encryption; it computes the research IDs.</dd></div>
+      <div><dt>PITR <span class="exp">point-in-time recovery</span></dt><dd>Restoring the database to any moment, using a base backup plus the WAL since.</dd></div>
+      <div><dt>Schema</dt><dd>A named area inside one database. Each business domain is a schema here.</dd></div>
+      <div><dt>WAL <span class="exp">write-ahead log</span></dt><dd>PostgreSQL's log of every change. It drives replication, backups and change-data-capture.</dd></div>
+      <div><dt>Aggregate</dt><dd>Counts and totals, with no individual records.</dd></div>
+      <div><dt>CDC <span class="exp">change data capture</span></dt><dd>Reading inserts, updates and deletes from a database's change log.</dd></div>
+      <div><dt>Conformed dimension</dt><dd>A shared reference table, such as patient or date, used the same way by every domain.</dd></div>
+      <div><dt>dbt <span class="exp">data build tool</span></dt><dd>Builds and tests warehouse tables from SQL.</dd></div>
+      <div><dt>De-identified</dt><dd>With direct identifiers removed, so a record cannot reasonably be linked to a person.</dd></div>
+      <div><dt>Dimension and fact</dt><dd>Dimensions describe things (patient, product); facts record events (admission, payment).</dd></div>
+      <div><dt>Dimension history</dt><dd>Keeping old versions of reference data, with valid-from and valid-to dates.</dd></div>
+      <div><dt>Idempotent</dt><dd>Running a load twice gives the same result as running it once.</dd></div>
+      <div><dt>JDBC <span class="exp">Java Database Connectivity</span></dt><dd>The standard way Java tools such as NiFi connect to databases.</dd></div>
+      <div><dt>Keyset paging</dt><dd>Fetching the next page as "rows after the last key seen" instead of skipping rows; stays fast on large tables.</dd></div>
+      <div><dt>KPI <span class="exp">key performance indicator</span></dt><dd>A headline measure, such as bed occupancy or denial rate.</dd></div>
+      <div><dt>Lakehouse</dt><dd>Tables stored as open-format files on object storage and queried like a database.</dd></div>
+      <div><dt>Mart</dt><dd>Tables or views shaped for one audience, here the dashboards.</dd></div>
+      <div><dt>MERGE</dt><dd>SQL statement that inserts, updates and deletes rows in one pass.</dd></div>
+      <div><dt>Orphan rows</dt><dd>Rows that point to a key missing from the table they link to.</dd></div>
+      <div><dt>Overlap window</dt><dd>Re-reading a short period before the last pull, to catch rows that were committed late.</dd></div>
+      <div><dt>Parquet</dt><dd>Column-based file format for analytics (an Apache project).</dd></div>
+      <div><dt>Partitioning</dt><dd>Splitting a big table into monthly pieces, so old months can be detached and archived instantly.</dd></div>
+      <div><dt>Pseudonymous ID</dt><dd>A stand-in ID made with a keyed hash. It links a person's records without revealing who they are.</dd></div>
+      <div><dt>Quarantine</dt><dd>Holding table for rows that failed validation, with the reason.</dd></div>
+      <div><dt>Read-only service</dt><dd>CloudNativePG endpoint that sends connections to a read replica.</dd></div>
+      <div><dt>Read replica</dt><dd>A copy of the database that follows the primary and answers read queries.</dd></div>
+      <div><dt>Reconciliation</dt><dd>Comparing row counts and checksums with the source to detect drift.</dd></div>
+      <div><dt>Replica</dt><dd>A copy of the databases on another server. The primary takes writes; secondaries follow it.</dd></div>
+      <div><dt>RLS <span class="exp">row-level security</span></dt><dd>A database filter that decides which rows each session may see.</dd></div>
+      <div><dt>Row hash</dt><dd>A checksum of a row's contents, used to spot changes and corruption.</dd></div>
+      <div><dt>Session context</dt><dd>Values the API sets on a database connection, such as user and purpose, which row-level security reads.</dd></div>
+      <div><dt>Shadow schema</dt><dd>Hidden area where new tables are built and tested before they replace the live ones.</dd></div>
+      <div><dt>Staging</dt><dd>Landing area for raw data before it is cleaned.</dd></div>
+      <div><dt>Synchronous replication</dt><dd>A transaction completes only when the replica also has it, so a failover loses nothing.</dd></div>
+      <div><dt>Write-audit-publish</dt><dd>Build, test, then publish data in one switch, so users never see a failed load.</dd></div>
+    </dl>
+
+    <h3 class="g-cat">Infrastructure and operations</h3>
+    <dl class="gloss">
+      <div><dt>API <span class="exp">application programming interface</span></dt><dd>A defined way for programs to request data from each other.</dd></div>
+      <div><dt>API gateway</dt><dd>Single entry point that checks, limits and routes API calls.</dd></div>
+      <div><dt>Bastion host</dt><dd>Hardened server that administrators must go through to reach internal systems.</dd></div>
+      <div><dt>CI/CD <span class="exp">continuous integration and continuous delivery</span></dt><dd>Automated testing and deployment on every change.</dd></div>
+      <div><dt>Docker Compose</dt><dd>Tool for running several containers on one machine; used here for development.</dd></div>
+      <div><dt>DR <span class="exp">disaster recovery</span></dt><dd>Getting systems back after losing a whole site.</dd></div>
+      <div><dt>etcd</dt><dd>Database that some tools, including APISIX by default, use to store configuration.</dd></div>
+      <div><dt>Failover</dt><dd>Switching to a replica when the primary fails.</dd></div>
+      <div><dt>Helm</dt><dd>Package manager for Kubernetes.</dd></div>
+      <div><dt>k3s, RKE2</dt><dd>Lightweight, production-grade Kubernetes distributions.</dd></div>
+      <div><dt>KRaft</dt><dd>Kafka's built-in coordination mode, which replaced ZooKeeper.</dd></div>
+      <div><dt>Kubernetes</dt><dd>System that runs containers across a group of servers and restarts or moves them when something fails.</dd></div>
+      <div><dt>Node pool</dt><dd>Group of same-sized Kubernetes servers reserved for one kind of workload.</dd></div>
+      <div><dt>NVMe</dt><dd>Fast solid-state storage.</dd></div>
+      <div><dt>Object lock</dt><dd>Storage setting that stops files being changed or deleted for a set period, so ransomware cannot touch backups.</dd></div>
+      <div><dt>Object storage</dt><dd>Cheap, large-scale file storage accessed over the S3 API.</dd></div>
+      <div><dt>On-demand, savings plan, spot</dt><dd>Cloud pricing: pay by the hour; commit for one to three years for a discount; or use spare capacity cheaply, with possible interruptions.</dd></div>
+      <div><dt>Operator</dt><dd>Kubernetes software that runs a stateful service for you, handling failover, upgrades and backups.</dd></div>
+      <div><dt>Person-month</dt><dd>One person working for one month.</dd></div>
+      <div><dt>Pod</dt><dd>The unit Kubernetes runs: one or more containers together.</dd></div>
+      <div><dt>Sidecar</dt><dd>Helper container running next to the main one in the same pod.</dd></div>
+      <div><dt>SLO <span class="exp">service level objective</span></dt><dd>A target such as 99.9% availability.</dd></div>
+      <div><dt>Stateless</dt><dd>Keeps no data between requests, so copies can be added or replaced freely.</dd></div>
+      <div><dt>vCPU <span class="exp">virtual CPU</span></dt><dd>One processor core as seen by a virtual machine.</dd></div>
+    </dl>
+
+    <h3 class="g-cat">Security and compliance</h3>
+    <dl class="gloss">
+      <div><dt>Active Directory, LDAP</dt><dd>Directory services that hold staff accounts.</dd></div>
+      <div><dt>Fail closed</dt><dd>If a check cannot run, refuse the request rather than allow it.</dd></div>
+      <div><dt>GDPR <span class="exp">General Data Protection Regulation</span></dt><dd>EU data-protection law.</dd></div>
+      <div><dt>HIPAA <span class="exp">Health Insurance Portability and Accountability Act</span></dt><dd>US health-data law.</dd></div>
+      <div><dt>MFA <span class="exp">multi-factor authentication</span></dt><dd>Signing in with a password plus a second proof, such as a phone app.</dd></div>
+      <div><dt>Minimum necessary</dt><dd>Exposing only the data a task needs.</dd></div>
+      <div><dt>mTLS <span class="exp">mutual TLS</span></dt><dd>Both sides of a connection prove their identity with certificates.</dd></div>
+      <div><dt>PHI <span class="exp">protected health information</span></dt><dd>Health data that can be linked to a person.</dd></div>
+      <div><dt>PII <span class="exp">personally identifiable information</span></dt><dd>Any data that identifies a person.</dd></div>
+      <div><dt>Policy as code</dt><dd>Access rules written as code that can be tested and versioned; here, in Rego.</dd></div>
+      <div><dt>Rego</dt><dd>OPA's policy language.</dd></div>
+      <div><dt>SSO <span class="exp">single sign-on</span></dt><dd>One login for all systems.</dd></div>
+      <div><dt>TLS <span class="exp">transport layer security</span></dt><dd>Encryption for data in transit.</dd></div>
+      <div><dt>Token</dt><dd>Signed credential that proves who a caller is and what they may do.</dd></div>
+    </dl>
+
+    <h3 class="g-cat">AI and ML</h3>
+    <dl class="gloss">
+      <div><dt>Data drift</dt><dd>Live data changing compared with training data, so a model's accuracy may fall.</dd></div>
+      <div><dt>Embedding</dt><dd>A list of numbers representing the meaning of a piece of text, used for search.</dd></div>
+      <div><dt>Feature</dt><dd>An input to a model, such as the number of admissions in the past year.</dd></div>
+      <div><dt>Feature store</dt><dd>System that computes features once and serves the same values for training and live scoring.</dd></div>
+      <div><dt>GenAI <span class="exp">generative AI</span></dt><dd>Models that produce text or images, such as large language models.</dd></div>
+      <div><dt>GPU <span class="exp">graphics processing unit</span></dt><dd>Processor used to train and run large models.</dd></div>
+      <div><dt>Leakage</dt><dd>Training on information that would not have been known at prediction time. It makes a model look better than it is.</dd></div>
+      <div><dt>ML <span class="exp">machine learning</span></dt><dd>Models that learn patterns from data to make predictions.</dd></div>
+      <div><dt>Model card</dt><dd>Document describing a model's purpose, data, performance and limits.</dd></div>
+      <div><dt>Model registry</dt><dd>Catalogue of trained models with versions and approval stages.</dd></div>
+      <div><dt>Point-in-time correct</dt><dd>Computed only from data that existed at that moment.</dd></div>
+      <div><dt>Snapshot</dt><dd>A fixed version of an Iceberg table that can be read again later.</dd></div>
+      <div><dt>Subgroup performance</dt><dd>Model accuracy measured separately by age, sex, facility and so on, to catch bias.</dd></div>
+    </dl>
+
+    <h3 class="g-cat">Tools</h3>
+    <dl class="gloss">
+      <div><dt>Apache Airflow</dt><dd>Schedules and monitors pipelines.</dd></div>
+      <div><dt>Apache APISIX</dt><dd>API gateway.</dd></div>
+      <div><dt>Apache Doris</dt><dd>Fast analytics database, held in reserve for phase 3.</dd></div>
+      <div><dt>Apache Iceberg</dt><dd>Open table format for the lakehouse.</dd></div>
+      <div><dt>Apache Kafka</dt><dd>Durable message log that buffers all incoming data and audit events.</dd></div>
+      <div><dt>Apache NiFi</dt><dd>Visual data-flow tool, used for sources without change-data-capture.</dd></div>
+      <div><dt>Apache Polaris</dt><dd>Catalog for Iceberg tables, with per-table permissions.</dd></div>
+      <div><dt>Apache Spark</dt><dd>Engine for large-scale data processing.</dd></div>
+      <div><dt>Apache Superset</dt><dd>Dashboards and charts.</dd></div>
+      <div><dt>Ceph, Rook</dt><dd>Open-source object storage, and the operator that runs it on Kubernetes.</dd></div>
+      <div><dt>CloudNativePG, Patroni</dt><dd>Tools that run PostgreSQL with automatic failover.</dd></div>
+      <div><dt>Debezium</dt><dd>Change-data-capture connectors for Kafka.</dd></div>
+      <div><dt>Evidently</dt><dd>Monitors models and data for drift.</dd></div>
+      <div><dt>FastAPI, SQLAlchemy</dt><dd>Python web framework and database library used for the Data API.</dd></div>
+      <div><dt>Feast</dt><dd>Feature store.</dd></div>
+      <div><dt>Fluent Bit</dt><dd>Ships logs to OpenSearch.</dd></div>
+      <div><dt>JupyterHub</dt><dd>Shared notebooks for data scientists.</dd></div>
+      <div><dt>Keycloak</dt><dd>Identity and single sign-on.</dd></div>
+      <div><dt>KServe</dt><dd>Serves ML models on Kubernetes.</dd></div>
+      <div><dt>MLflow</dt><dd>Tracks experiments and models.</dd></div>
+      <div><dt>OPA <span class="exp">Open Policy Agent</span></dt><dd>Policy engine that makes the access decisions.</dd></div>
+      <div><dt>OpenBao</dt><dd>Secrets manager.</dd></div>
+      <div><dt>OpenMetadata</dt><dd>Data catalog and lineage.</dd></div>
+      <div><dt>OpenSearch</dt><dd>Search engine for logs and audit events.</dd></div>
+      <div><dt>pgvector</dt><dd>PostgreSQL extension for searching embeddings.</dd></div>
+      <div><dt>Presidio</dt><dd>Finds and removes personal data in text.</dd></div>
+      <div><dt>Prometheus, Grafana</dt><dd>Metrics collection and dashboards for system health.</dd></div>
+      <div><dt>Strimzi</dt><dd>Runs Kafka on Kubernetes.</dd></div>
+      <div><dt>Trivy</dt><dd>Scans container images for known vulnerabilities.</dd></div>
+      <div><dt>Valkey</dt><dd>In-memory cache.</dd></div>
+      <div><dt>vLLM</dt><dd>Serves self-hosted language models.</dd></div>
+    </dl>
+
+    <h3 class="g-cat">Licences and foundations</h3>
+    <dl class="gloss">
+      <div><dt>AGPL-3.0</dt><dd>Open-source licence that requires sharing source code when a modified version is offered over a network.</dd></div>
+      <div><dt>Apache-2.0, MIT, BSD-3</dt><dd>Permissive open-source licences: free to use, change and ship.</dd></div>
+      <div><dt>ASF <span class="exp">Apache Software Foundation</span></dt><dd>The non-profit that hosts Apache projects.</dd></div>
+      <div><dt>BSL <span class="exp">Business Source License</span></dt><dd>Source code is visible, but it is not open source.</dd></div>
+      <div><dt>CNCF <span class="exp">Cloud Native Computing Foundation</span></dt><dd>Home of Kubernetes, OPA and other projects.</dd></div>
+      <div><dt>LGPL, MPL-2.0</dt><dd>Open-source licences that require sharing changes to the licensed code itself.</dd></div>
+      <div><dt>OSI <span class="exp">Open Source Initiative</span></dt><dd>The body that approves open-source licences.</dd></div>
+    </dl>
+  </div>
+  <p class="g-empty" id="g-empty" hidden>No terms match. Try a shorter search.</p>
+</section>
+
+<footer>Health Data Warehouse Architecture · Draft 0.4 · 6 November 2026</footer>
+</main>
+</div>
+
+<script>
+(function () {
+  var fmt = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+  var fmtC = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', notation: 'compact', maximumSignificantDigits: 3 });
+  var H = 730; // hours per month
+  function el(id) { return document.getElementById(id); }
+
+  function build(o) {
+    var cloud = o.host === 'cloud', sql = o.db === 'sql', ml = o.scope === '12', big = o.cores === '16';
+    var rate = Math.max(0, Number(o.rate) || 0);
+    var r = [];
+    function add(g, item, once, year, basis) { r.push({ g: g, item: item, once: Math.round(once), year: Math.round(year), basis: basis }); }
+
+    var packs = big ? 16 : 8;
+    if (sql) add('Licences', 'SQL Server Enterprise subscription', 0, packs * 5434, packs + ' two-core packs at $5,434 a year: primary and readable secondary, ' + o.cores + ' cores each. The passive DR replica needs no licence.');
+    else add('Licences', 'PostgreSQL', 0, 0, 'No licence fee. Commercial support is optional and not included.');
+    add('Licences', 'Open-source tools', 0, 0, 'Kafka, NiFi, Airflow, Superset, Iceberg, Spark, OPA, Keycloak and the rest.');
+
+    if (cloud) {
+      var dbHr = big ? 1.008 : 0.504;
+      add('Infrastructure', 'Database servers (3)', 0, 3 * (dbHr * H + 225) * 12, (big ? 'r6i.4xlarge, 16 vCPU, 128 GB' : 'r6i.2xlarge, 8 vCPU, 64 GB') + ', at $' + dbHr.toFixed(3) + ' an hour, plus 2 TB SSD each. Two in the main region, one in the DR region.');
+      add('Infrastructure', 'Kubernetes platform pool (3 nodes)', 0, 3 * (0.384 * H + 16) * 12, 'm6i.2xlarge, 8 vCPU, 32 GB, at $0.384 an hour.');
+      add('Infrastructure', 'Kubernetes data pool (3 nodes)', 0, 3 * (0.768 * H + 80) * 12, 'm6i.4xlarge, 16 vCPU, 64 GB, at $0.768 an hour, plus 1 TB SSD each.');
+      add('Infrastructure', 'Kubernetes control plane', 0, 0.10 * H * 12, 'Managed service at $0.10 an hour.');
+      add('Infrastructure', 'Object storage (20 TB)', 0, 20480 * 0.023 * 12, 'Raw archive, Iceberg tables and backups at $0.023 per GB-month. Grows each year.');
+      add('Infrastructure', 'Network, load balancers, cross-region traffic', 0, 6000, 'Assumption: about $500 a month.');
+      add('Infrastructure', 'Dev and test environment', 0, 20000, 'Assumption: smaller instances.');
+      if (ml) add('Infrastructure', 'ML node pool (2 nodes)', 0, 2 * (1.536 * H + 40) * 12, 'm6i.8xlarge, 32 vCPU, 128 GB, at $1.536 an hour. No GPUs.');
+    } else {
+      var hw = 0;
+      var items = [
+        ['Database servers (3)', 3 * (big ? 22000 : 14000), (big ? '16' : '8') + '-core servers with ' + (big ? '128' : '64') + ' GB RAM and NVMe: two at the main site, one at the DR site.'],
+        ['Kubernetes platform nodes (3)', 27000, '8 cores and 32 GB RAM each.'],
+        ['Kubernetes data nodes (3)', 45000, '16 cores, 64 GB RAM and local NVMe each.'],
+        ['Object storage nodes (3)', 48000, 'Ceph, about 40 TB raw per node.'],
+        ['Network switches and firewalls', 25000, 'Both sites.'],
+        ['Dev and test hardware', 30000, 'Smaller servers.']
+      ];
+      if (ml) items.push(['ML compute nodes (2)', 56000, '32 cores and 128 GB RAM each. No GPUs.']);
+      items.forEach(function (x) { hw += x[1]; add('Infrastructure', x[0], x[1], 0, x[2] + ' Typical price; get quotes.'); });
+      add('Infrastructure', 'Hardware support and warranty', 0, hw * 0.10, '10% of hardware cost a year.');
+      add('Infrastructure', 'Power, cooling and rack space', 0, ml ? 42000 : 36000, 'Two sites. Assumption.');
+    }
+
+    add('People', 'Phase 1 build', 40 * rate, 0, 'About 40 person-months: platform engineer, two data engineers, DBA, FHIR integration, API developer, BI developer, part-time security and lead.');
+    if (ml) add('People', 'Phase 2 build', 22 * rate, 0, 'About 22 person-months: two ML engineers, a data engineer, part-time platform engineer.');
+    add('People', 'Operations team', 0, (ml ? 42 : 30) * rate, (ml ? '3.5' : '2.5') + ' people: platform and DBA, data engineering, part-time security' + (ml ? ', ML engineering.' : '.'));
+
+    add('Other', 'Security testing and compliance audit', 0, 25000, 'Yearly penetration test and audit.');
+    add('Other', 'Training', ml ? 15000 : 10000, 0, 'Kafka, Kubernetes, FHIR and PostgreSQL skills' + (ml ? ', plus ML operations.' : '.'));
+    var sub = r.reduce(function (s, x) { return s + x.once; }, 0);
+    add('Other', 'Contingency', sub * 0.15, 0, '15% of the one-time costs above.');
+    return r;
+  }
+
+  function render() {
+    var o = { db: el('c-db').value, host: el('c-host').value, scope: el('c-scope').value, cores: el('c-cores').value, rate: el('c-rate').value };
+    var rows = build(o), html = '', g = '', once = 0, year = 0, infra = 0;
+    rows.forEach(function (x) {
+      if (x.g !== g) { g = x.g; html += '<tr class="grp"><td colspan="4">' + g + '</td></tr>'; }
+      html += '<tr><td>' + x.item + '</td><td class="amt">' + (x.once ? fmt.format(x.once) : '—') + '</td><td class="amt">' + (x.year ? fmt.format(x.year) : '—') + '</td><td class="basis">' + x.basis + '</td></tr>';
+      once += x.once; year += x.year;
+      if (x.g === 'Licences' || x.g === 'Infrastructure') infra += x.year;
+    });
+    html += '<tr class="total"><td>Total</td><td class="amt">' + fmt.format(once) + '</td><td class="amt">' + fmt.format(year) + '</td><td class="basis">Three years: ' + fmt.format(once + 3 * year) + '</td></tr>';
+    el('cost-rows').innerHTML = html;
+    el('t-once').textContent = fmtC.format(once);
+    el('t-year').textContent = fmtC.format(year);
+    el('t-infra').textContent = fmtC.format(infra);
+    el('t-3y').textContent = fmtC.format(once + 3 * year);
+    el('t-once-s').textContent = (o.host === 'onprem' ? 'hardware, build, training, contingency' : 'build, training, contingency');
+  }
+  ['c-db', 'c-host', 'c-scope', 'c-cores', 'c-rate'].forEach(function (id) { el(id).addEventListener('input', render); el(id).addEventListener('change', render); });
+  render();
+
+  var gf = el('g-filter');
+  var cats = Array.prototype.slice.call(document.querySelectorAll('#g-body .g-cat'));
+  gf.addEventListener('input', function () {
+    var q = gf.value.trim().toLowerCase(), any = false;
+    cats.forEach(function (h) {
+      var dl = h.nextElementSibling, shown = 0;
+      Array.prototype.forEach.call(dl.children, function (d) {
+        var hit = !q || d.textContent.toLowerCase().indexOf(q) !== -1;
+        d.hidden = !hit;
+        if (hit) shown++;
+      });
+      h.hidden = dl.hidden = shown === 0;
+      if (shown) any = true;
+    });
+    el('g-empty').hidden = any;
+  });
+})();
+</script>

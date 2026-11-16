@@ -1,0 +1,92 @@
+# Custom warehouse metrics for postgres-exporter v0.17.1 (--extend.query-path; the flag is marked
+# deprecated upstream but still supported in this version).
+#
+# Metric name = <top-level key>_<column>; columns with usage LABEL become labels. One query per key, so a
+# failing query (for example a missing grant) only loses its own metric and sets
+# pg_exporter_last_scrape_error = 1. Runs as login hdw_monitor (pg_monitor + SELECT on audit.provenance,
+# audit.pipeline_run, audit.dq_result; audit_event only through count functions). Only counts and ages leave the database,
+# never row contents.
+#
+# "Never happened" is reported as +Inf (not NaN), so the staleness alerts fire on a fresh stack too.
+
+# hdw_last_publish_age_seconds
+hdw_last_publish:
+  query: |
+    SELECT coalesce(extract(epoch FROM now() - max(recorded_at))::float8, 'Infinity'::float8) AS age_seconds
+      FROM audit.provenance
+     WHERE activity = 'publish'
+  master: true
+  metrics:
+    - age_seconds:
+        usage: GAUGE
+        description: Seconds since dbt last published to the warehouse (audit.provenance, activity = 'publish'). +Inf if never.
+
+# hdw_last_backup_age_seconds
+hdw_last_backup:
+  query: |
+    SELECT coalesce(extract(epoch FROM now() - max(finished_at))::float8, 'Infinity'::float8) AS age_seconds
+      FROM audit.pipeline_run
+     WHERE pipeline = 'backup' AND status = 'success'
+  master: true
+  metrics:
+    - age_seconds:
+        usage: GAUGE
+        description: Seconds since the last successful backup finished (audit.pipeline_run, pipeline = 'backup'). +Inf if never.
+
+# hdw_dq_failures_24h
+hdw_dq:
+  query: |
+    SELECT count(*)::float8 AS failures_24h
+      FROM audit.dq_result
+     WHERE status <> 'pass' AND checked_at > now() - interval '24 hours'
+  master: true
+  cache_seconds: 60
+  metrics:
+    - failures_24h:
+        usage: GAUGE
+        description: Data-quality checks with a status other than 'pass' in the last 24 hours (audit.dq_result).
+
+# hdw_audit_events_15m{outcome}. All three outcomes are always present (0 when there were none).
+hdw_audit:
+  query: |
+    SELECT outcome, events::float8 AS events_15m FROM audit.event_counts('15 minutes')
+  master: true
+  cache_seconds: 60
+  metrics:
+    - outcome:
+        usage: LABEL
+        description: AuditEvent outcome (success, denied, error).
+    - events_15m:
+        usage: GAUGE
+        description: Audit events recorded in the last 15 minutes, by outcome (audit.audit_event).
+
+# hdw_break_glass_15m
+hdw_break_glass:
+  query: |
+    SELECT audit.break_glass_count('15 minutes')::float8 AS "15m"
+  master: true
+  cache_seconds: 60
+  metrics:
+    - 15m:
+        usage: GAUGE
+        description: Requests in the last 15 minutes where a clinician used break-glass to override a consent denial (audit.audit_event alerts).
+
+# hdw_table_rows{table}. n_live_tup is the planner's estimate (updated by autovacuum/ANALYZE), not an exact count.
+hdw_table:
+  query: |
+    SELECT schemaname || '.' || relname AS "table", n_live_tup::float8 AS "rows"
+      FROM pg_stat_user_tables
+     WHERE (schemaname, relname) IN (('core', 'patient'),
+                                     ('clinical_inpatient', 'admission'),
+                                     ('clinical_outpatient', 'visit'),
+                                     ('claims', 'claim'),
+                                     ('finance', 'invoice'))
+  master: true
+  cache_seconds: 60
+  metrics:
+    - table:
+        usage: LABEL
+        description: Schema-qualified table name.
+    - rows:
+        usage: GAUGE
+        description: Estimated live rows (pg_stat_user_tables.n_live_tup).

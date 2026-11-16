@@ -1,0 +1,20 @@
+# Grafana datasource provisioning (mounted at /etc/grafana/provisioning/datasources).
+# Dashboards reference this datasource by uid "hdw-prometheus".
+apiVersion: 1
+
+prune: true
+
+datasources:
+  - name: Prometheus
+    uid: hdw-prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    editable: false
+    jsonData:
+      httpMethod: POST
+      # Same as scrape_interval in monitoring/prometheus/prometheus.yml, so $__rate_interval is right.
+      timeInterval: 30s
+      prometheusType: Prometheus
+      prometheusVersion: 3.5.0

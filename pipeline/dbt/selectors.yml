@@ -1,0 +1,21 @@
+selectors:
+  - name: warehouse
+    description: >
+      Everything except the ML zone. The default for `dbt build` (Airflow every 15 minutes); publishes on success.
+    default: true
+    definition:
+      union:
+        - method: fqn
+          value: "*"
+        - exclude:
+            - union:
+                - {method: path, value: models/ml}
+                - {method: path, value: tests/ml}
+  - name: ml
+    description: >
+      The ML zone, rebuilt from the published tables after each warehouse publish (`dbt build --selector ml`).
+      Its failures never block a publish.
+    definition:
+      union:
+        - {method: path, value: models/ml}
+        - {method: path, value: tests/ml}

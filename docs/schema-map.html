@@ -1,0 +1,254 @@
+<title>HDW Schema Map</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: one wide schema drawing that scrolls sideways on phones, then two reference tables. */
+:root {
+  --bg: #F3F6F5; --surface: #FFFFFF; --tint: #E9EFED; --ink: #13201E; --muted: #55665F; --line: #D2DBD8;
+  --edge: #9AABA6; --accent: #0C6670; --accent-soft: #DCEDEE;
+  --f-display: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --f-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0E1615; --surface: #15201E; --tint: #1A2725; --ink: #E2ECE9; --muted: #93A7A1; --line: #2A3B38;
+    --edge: #5E716C; --accent: #5BBCC5; --accent-soft: #143234; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0E1615; --surface: #15201E; --tint: #1A2725; --ink: #E2ECE9; --muted: #93A7A1; --line: #2A3B38;
+  --edge: #5E716C; --accent: #5BBCC5; --accent-soft: #143234; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font-family: var(--f-body); font-size: 16px; line-height: 1.55; }
+.wrap { max-width: 1320px; margin: 0 auto; padding-inline: clamp(16px, 3vw, 40px); padding-block: 32px 72px; }
+.eyebrow { font-family: var(--f-mono); font-size: .72rem; letter-spacing: .11em; text-transform: uppercase; color: var(--muted); margin: 0; }
+h1 { font-family: var(--f-display); font-weight: 700; font-size: clamp(1.8rem, 3.8vw, 2.5rem); line-height: 1.1; margin: 8px 0 10px; text-wrap: balance; }
+h2 { font-family: var(--f-display); font-weight: 650; font-size: 1.3rem; margin: 36px 0 6px; }
+p { max-width: 72ch; margin: 0 0 10px; }
+.lede { font-size: 1.06rem; }
+code, .mono { font-family: var(--f-mono); font-size: .86em; }
+figure { margin: 20px 0 0; }
+.scroll { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+.scroll svg { display: block; width: 100%; min-width: 1060px; height: auto; }
+.key { display: flex; flex-wrap: wrap; gap: 8px 22px; margin-top: 10px; font-size: .86rem; color: var(--muted); }
+.key span { display: inline-flex; align-items: center; gap: 8px; }
+.key i { display: inline-block; width: 26px; height: 0; border-top: 1.5px solid var(--edge); }
+.key i.x { border-top: 2px solid var(--accent); }
+.key b { font-weight: 600; color: var(--ink); }
+.cols { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 28px; }
+@media (max-width: 860px) { .cols { grid-template-columns: minmax(0, 1fr); } }
+.cols > div { min-width: 0; }
+.tbl { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); margin-top: 10px; }
+table { border-collapse: collapse; width: 100%; font-size: .87rem; }
+th, td { padding: 8px 12px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; }
+thead th { background: var(--tint); font-family: var(--f-mono); font-size: .68rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+tr:last-child td { border-bottom: 0; }
+td.n { font-variant-numeric: tabular-nums; text-align: right; font-weight: 600; }
+.note { font-size: .84rem; color: var(--muted); margin-top: 14px; }
+
+/* drawing */
+.sc { fill: var(--tint); stroke: var(--line); stroke-width: 1; }
+.tb { fill: var(--surface); stroke: var(--edge); stroke-width: 1; }
+.hub { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 2; }
+.sl { fill: var(--muted); font: 600 10.5px var(--f-mono); letter-spacing: .12em; }
+.tn { fill: var(--ink); font: 600 12.5px var(--f-mono); }
+.tns { fill: var(--ink); font: 600 11.5px var(--f-mono); }
+.tk { fill: var(--muted); font: 400 10.5px var(--f-mono); }
+.ts { fill: var(--muted); font: 400 11px var(--f-body); }
+.ttl { fill: var(--ink); font: 600 15px var(--f-body); }
+.sub { fill: var(--muted); font: 400 12px var(--f-body); }
+.fk { fill: none; stroke: var(--edge); stroke-width: 1.3; }
+.xfk { fill: none; stroke: var(--accent); stroke-width: 1.8; }
+.halo { fill: none; stroke: var(--surface); stroke-width: 7; }
+.ah { fill: var(--edge); } .ahx { fill: var(--accent); }
+</style>
+
+<div class="wrap">
+  <p class="eyebrow">Health Data Warehouse · schema map · read from the live database, 7 November 2026</p>
+  <h1>How the warehouse tables link</h1>
+  <p class="lede">The five domains are schemas in one PostgreSQL database, joined by 47 real foreign keys. Clinical care, claims and finance meet at a single key, <code>core.encounter</code>. Every domain also points at the shared reference tables in <code>core</code>.</p>
+
+  <figure>
+    <div class="scroll">
+      <svg viewBox="0 0 1240 712" role="img" aria-label="Schema map. Admissions, outpatient visits, claims and invoices all reference core.encounter. Invoices also reference claims and sales customers, and payments reference claim remittances. Within each schema, child tables reference their parent: diagnoses and observations to admissions, claim lines and remittances to claims, payments to invoices, order lines to orders, purchase order lines and receipts to purchase orders.">
+        <defs>
+          <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="ah"/></marker>
+          <marker id="ahx" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="ahx"/></marker>
+        </defs>
+        <text class="ttl" x="24" y="34">Claims and invoices reach clinical care through one shared encounter key</text>
+        <text class="sub" x="24" y="56">Arrows point from a foreign key to the table it references. Teal arrows cross between schemas.</text>
+
+        <!-- clinical_inpatient -->
+        <rect class="sc" x="24" y="80" width="360" height="174" rx="10"/>
+        <text class="sl" x="40" y="102">CLINICAL_INPATIENT</text>
+        <rect class="tb" x="40" y="114" width="328" height="60" rx="6"/>
+        <text class="tn" x="52" y="135">admission</text><text class="tk" x="52" y="152">PK encounter_id</text><text class="ts" x="52" y="167">uses patient · facility · provider</text>
+        <rect class="tb" x="40" y="190" width="160" height="48" rx="6"/>
+        <text class="tn" x="52" y="210">diagnosis</text><text class="ts" x="52" y="227">ICD-10 codes</text>
+        <rect class="tb" x="208" y="190" width="160" height="48" rx="6"/>
+        <text class="tn" x="220" y="210">observation</text><text class="ts" x="220" y="227">vital signs, by month</text>
+        <line class="fk" x1="120" y1="190" x2="120" y2="176" marker-end="url(#ah)"/>
+        <line class="fk" x1="288" y1="190" x2="288" y2="176" marker-end="url(#ah)"/>
+
+        <!-- clinical_outpatient -->
+        <rect class="sc" x="24" y="278" width="360" height="174" rx="10"/>
+        <text class="sl" x="40" y="300">CLINICAL_OUTPATIENT</text>
+        <rect class="tb" x="40" y="312" width="328" height="60" rx="6"/>
+        <text class="tn" x="52" y="333">visit</text><text class="tk" x="52" y="350">PK encounter_id</text><text class="ts" x="52" y="365">uses patient · facility · provider</text>
+        <rect class="tb" x="40" y="388" width="160" height="48" rx="6"/>
+        <text class="tn" x="52" y="408">diagnosis</text><text class="ts" x="52" y="425">ICD-10 codes</text>
+        <line class="fk" x1="120" y1="388" x2="120" y2="374" marker-end="url(#ah)"/>
+
+        <!-- core -->
+        <rect class="sc" x="440" y="80" width="340" height="414" rx="10"/>
+        <text class="sl" x="456" y="102">CORE · SHARED REFERENCE TABLES</text>
+        <rect class="hub" x="456" y="114" width="308" height="60" rx="6"/>
+        <text class="tn" x="468" y="135">encounter</text><text class="tk" x="468" y="152">PK encounter_id · class IMP or AMB</text><text class="ts" x="468" y="167">uses patient · facility</text>
+        <rect class="tb" x="456" y="190" width="146" height="48" rx="6"/>
+        <text class="tn" x="468" y="210">patient</text><text class="ts" x="468" y="227">enterprise index</text>
+        <rect class="tb" x="618" y="190" width="146" height="48" rx="6"/>
+        <text class="tns" x="626" y="210">patient_identifier</text><text class="ts" x="626" y="227">one row per source ID</text>
+        <rect class="tb" x="456" y="250" width="146" height="48" rx="6"/>
+        <text class="tn" x="468" y="270">facility</text><text class="ts" x="468" y="287">hospitals, clinics</text>
+        <rect class="tb" x="618" y="250" width="146" height="48" rx="6"/>
+        <text class="tn" x="630" y="270">provider</text><text class="ts" x="630" y="287">clinicians</text>
+        <rect class="tb" x="456" y="310" width="146" height="48" rx="6"/>
+        <text class="tn" x="468" y="330">organization</text><text class="ts" x="468" y="347">payers, HIE</text>
+        <rect class="tb" x="618" y="310" width="146" height="48" rx="6"/>
+        <text class="tn" x="630" y="330">product</text><text class="ts" x="630" y="347">drugs, supplies</text>
+        <rect class="tb" x="456" y="370" width="146" height="48" rx="6"/>
+        <text class="tn" x="468" y="390">vendor</text><text class="ts" x="468" y="407">suppliers</text>
+        <rect class="tb" x="618" y="370" width="146" height="48" rx="6"/>
+        <text class="tn" x="630" y="390">code_set</text><text class="ts" x="630" y="407">ICD-10, LOINC</text>
+        <rect class="tb" x="456" y="430" width="146" height="48" rx="6"/>
+        <text class="tn" x="468" y="450">date_dim</text><text class="ts" x="468" y="467">calendar</text>
+        <line class="fk" x1="529" y1="174" x2="529" y2="188" marker-end="url(#ah)"/>
+        <line class="fk" x1="618" y1="214" x2="604" y2="214" marker-end="url(#ah)"/>
+        <line class="fk" x1="529" y1="238" x2="529" y2="248" marker-end="url(#ah)"/>
+        <line class="fk" x1="618" y1="274" x2="604" y2="274" marker-end="url(#ah)"/>
+
+        <!-- claims -->
+        <rect class="sc" x="836" y="80" width="360" height="174" rx="10"/>
+        <text class="sl" x="852" y="102">CLAIMS</text>
+        <rect class="tb" x="852" y="114" width="328" height="60" rx="6"/>
+        <text class="tn" x="864" y="135">claim</text><text class="tk" x="864" y="152">PK claim_id</text><text class="ts" x="864" y="167">uses patient · facility · payer</text>
+        <rect class="tb" x="852" y="190" width="104" height="48" rx="6"/>
+        <text class="tns" x="860" y="210">coverage</text><text class="ts" x="860" y="227">patient · payer</text>
+        <rect class="tb" x="964" y="190" width="104" height="48" rx="6"/>
+        <text class="tns" x="972" y="210">claim_line</text><text class="ts" x="972" y="227">product</text>
+        <rect class="tb" x="1076" y="190" width="104" height="48" rx="6"/>
+        <text class="tns" x="1084" y="210">remittance</text><text class="ts" x="1084" y="227">payer</text>
+        <line class="fk" x1="904" y1="174" x2="904" y2="188" marker-end="url(#ah)"/>
+        <line class="fk" x1="1016" y1="190" x2="1016" y2="176" marker-end="url(#ah)"/>
+        <line class="fk" x1="1128" y1="190" x2="1128" y2="176" marker-end="url(#ah)"/>
+
+        <!-- finance -->
+        <rect class="sc" x="836" y="278" width="360" height="174" rx="10"/>
+        <text class="sl" x="852" y="300">FINANCE</text>
+        <rect class="tb" x="852" y="312" width="328" height="60" rx="6"/>
+        <text class="tn" x="864" y="333">invoice</text><text class="tk" x="864" y="350">PK invoice_id</text><text class="ts" x="864" y="365">uses patient · facility</text>
+        <rect class="tb" x="852" y="388" width="104" height="48" rx="6"/>
+        <text class="tns" x="860" y="408">payment</text><text class="ts" x="860" y="425">cash received</text>
+        <rect class="tb" x="964" y="388" width="104" height="48" rx="6"/>
+        <text class="tns" x="972" y="408">gl_entry</text><text class="ts" x="972" y="425">general ledger</text>
+        <rect class="tb" x="1076" y="388" width="104" height="48" rx="6"/>
+        <text class="tns" x="1084" y="408">budget</text><text class="ts" x="1084" y="425">by cost centre</text>
+        <line class="fk" x1="904" y1="388" x2="904" y2="374" marker-end="url(#ah)"/>
+
+        <!-- procurement -->
+        <rect class="sc" x="24" y="518" width="360" height="174" rx="10"/>
+        <text class="sl" x="40" y="540">PROCUREMENT</text>
+        <rect class="tb" x="40" y="552" width="328" height="60" rx="6"/>
+        <text class="tn" x="52" y="573">purchase_order</text><text class="tk" x="52" y="590">PK po_id</text><text class="ts" x="52" y="605">uses vendor · facility</text>
+        <rect class="tb" x="40" y="628" width="106" height="48" rx="6"/>
+        <text class="tns" x="48" y="648">po_line</text><text class="ts" x="48" y="665">product</text>
+        <rect class="tb" x="151" y="628" width="106" height="48" rx="6"/>
+        <text class="tns" x="159" y="648">goods_receipt</text><text class="ts" x="159" y="665">deliveries</text>
+        <rect class="tb" x="262" y="628" width="106" height="48" rx="6"/>
+        <text class="tns" x="270" y="648">stock_level</text><text class="ts" x="270" y="665">stock by site</text>
+        <line class="fk" x1="93" y1="628" x2="93" y2="614" marker-end="url(#ah)"/>
+        <line class="fk" x1="204" y1="628" x2="204" y2="614" marker-end="url(#ah)"/>
+
+        <!-- governance -->
+        <rect class="sc" x="440" y="518" width="340" height="162" rx="10"/>
+        <text class="sl" x="456" y="540">GOVERNANCE</text>
+        <rect class="tb" x="456" y="552" width="146" height="48" rx="6"/>
+        <text class="tn" x="468" y="572">consent</text><text class="ts" x="468" y="589">uses patient</text>
+        <rect class="tb" x="618" y="552" width="146" height="48" rx="6"/>
+        <text class="tn" x="630" y="572">dataset</text><text class="ts" x="630" y="589">API catalogue</text>
+        <rect class="tb" x="618" y="616" width="146" height="48" rx="6"/>
+        <text class="tns" x="626" y="636">dataset_column</text><text class="ts" x="626" y="653">PII tags for masking</text>
+        <line class="fk" x1="691" y1="616" x2="691" y2="602" marker-end="url(#ah)"/>
+
+        <!-- sales -->
+        <rect class="sc" x="836" y="518" width="360" height="162" rx="10"/>
+        <text class="sl" x="852" y="540">SALES</text>
+        <rect class="tb" x="852" y="552" width="156" height="48" rx="6"/>
+        <text class="tn" x="864" y="572">customer</text><text class="ts" x="864" y="589">uses payer organisation</text>
+        <rect class="tb" x="1024" y="552" width="156" height="48" rx="6"/>
+        <text class="tn" x="1036" y="572">sales_order</text><text class="ts" x="1036" y="589">orders</text>
+        <rect class="tb" x="1024" y="616" width="156" height="48" rx="6"/>
+        <text class="tn" x="1036" y="636">order_line</text><text class="ts" x="1036" y="653">uses product</text>
+        <line class="fk" x1="1024" y1="576" x2="1010" y2="576" marker-end="url(#ah)"/>
+        <line class="fk" x1="1102" y1="616" x2="1102" y2="602" marker-end="url(#ah)"/>
+
+        <!-- links between schemas -->
+        <line class="xfk" x1="368" y1="134" x2="454" y2="134" marker-end="url(#ahx)"/>
+        <path class="xfk" d="M368 342H412V158H454" marker-end="url(#ahx)"/>
+        <line class="xfk" x1="852" y1="134" x2="766" y2="134" marker-end="url(#ahx)"/>
+        <path class="xfk" d="M852 342H808V158H766" marker-end="url(#ahx)"/>
+        <path class="xfk" d="M852 356H822V576H850" marker-end="url(#ahx)"/>
+        <path class="xfk" d="M904 436V466H1224V214H1182" marker-end="url(#ahx)"/>
+        <path class="halo" d="M1180 322H1212V144H1182"/>
+        <path class="xfk" d="M1180 322H1212V144H1182" marker-end="url(#ahx)"/>
+      </svg>
+    </div>
+    <div class="key">
+      <span><i></i>foreign key inside a schema</span>
+      <span><i class="x"></i>foreign key between schemas</span>
+      <span><b>uses</b> also references a core table, shown as a label to keep the drawing readable</span>
+    </div>
+  </figure>
+
+  <div class="cols">
+    <div>
+      <h2>Links between schemas</h2>
+      <div class="tbl">
+        <table>
+          <thead><tr><th>From</th><th>To</th><th>Lets you answer</th></tr></thead>
+          <tbody>
+            <tr><td class="mono">clinical_inpatient.admission</td><td class="mono">core.encounter</td><td>Each admission is one encounter, with its patient and facility</td></tr>
+            <tr><td class="mono">clinical_outpatient.visit</td><td class="mono">core.encounter</td><td>Each clinic visit is one encounter</td></tr>
+            <tr><td class="mono">claims.claim</td><td class="mono">core.encounter</td><td>Which admissions and visits were claimed or denied</td></tr>
+            <tr><td class="mono">finance.invoice</td><td class="mono">core.encounter</td><td>Revenue per admission or visit</td></tr>
+            <tr><td class="mono">finance.invoice</td><td class="mono">claims.claim</td><td>Which invoices an insurer is paying</td></tr>
+            <tr><td class="mono">finance.payment</td><td class="mono">claims.remittance</td><td>Days from claim to cash</td></tr>
+            <tr><td class="mono">finance.invoice</td><td class="mono">sales.customer</td><td>Billing for corporate and insurer customers</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <div>
+      <h2>Shared reference tables</h2>
+      <div class="tbl">
+        <table>
+          <thead><tr><th>Core table</th><th>Tables pointing at it</th><th style="text-align:right">Count</th></tr></thead>
+          <tbody>
+            <tr><td class="mono">facility</td><td>encounter, patient, provider, admission, visit, claim, invoice, purchase_order, stock_level</td><td class="n">9</td></tr>
+            <tr><td class="mono">patient</td><td>encounter, patient_identifier, admission, visit, coverage, claim, invoice, consent</td><td class="n">8</td></tr>
+            <tr><td class="mono">organization</td><td>coverage, claim, remittance, customer</td><td class="n">4</td></tr>
+            <tr><td class="mono">product</td><td>claim_line, po_line, stock_level, order_line</td><td class="n">4</td></tr>
+            <tr><td class="mono">encounter</td><td>admission, visit, claim, invoice</td><td class="n">4</td></tr>
+            <tr><td class="mono">provider</td><td>admission, visit</td><td class="n">2</td></tr>
+            <tr><td class="mono">vendor</td><td>purchase_order</td><td class="n">1</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <p class="note">Not drawn: <code>staging</code> (27 mirror tables of the source systems), <code>build</code> (where dbt builds and tests before publishing), <code>mart</code> (6 de-identified views over these tables), <code>audit</code>, <code>history</code>, <code>iceberg_catalog</code> and <code>governance.secret</code> (the research key), plus the monthly partitions of observations and audit events. To list everything, run <code>\dn</code> and <code>\d+ schema.table</code> in psql.</p>
+</div>

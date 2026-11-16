@@ -1,0 +1,39 @@
+version: 2
+# Raw mirrors of the source systems, written into `staging` by the Debezium JDBC sink.
+sources:
+  - name: ehr
+    schema: staging
+    tables:
+      - {name: facilities, identifier: ehr_facilities}
+      - {name: providers, identifier: ehr_providers}
+      - {name: patients, identifier: ehr_patients}
+      - {name: admissions, identifier: ehr_admissions}
+      - {name: admission_diagnoses, identifier: ehr_admission_diagnoses}
+      - {name: observations, identifier: ehr_observations}
+      - {name: visits, identifier: ehr_visits}
+      - {name: visit_diagnoses, identifier: ehr_visit_diagnoses}
+      - {name: consents, identifier: ehr_consents}
+  - name: billing
+    schema: staging
+    tables:
+      - {name: payers, identifier: billing_payers}
+      - {name: coverages, identifier: billing_coverages}
+      - {name: claims, identifier: billing_claims}
+      - {name: claim_lines, identifier: billing_claim_lines}
+      - {name: remittances, identifier: billing_remittances}
+      - {name: invoices, identifier: billing_invoices}
+      - {name: payments, identifier: billing_payments}
+  - name: erp
+    schema: staging
+    tables:
+      - {name: vendors, identifier: erp_vendors}
+      - {name: items, identifier: erp_items}
+      - {name: customers, identifier: erp_customers}
+      - {name: sales_orders, identifier: erp_sales_orders}
+      - {name: sales_order_lines, identifier: erp_sales_order_lines}
+      - {name: purchase_orders, identifier: erp_purchase_orders}
+      - {name: po_lines, identifier: erp_po_lines}
+      - {name: goods_receipts, identifier: erp_goods_receipts}
+      - {name: stock_levels, identifier: erp_stock_levels}
+      - {name: gl_entries, identifier: erp_gl_entries}
+      - {name: budgets, identifier: erp_budgets}

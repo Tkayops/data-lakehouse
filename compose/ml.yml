@@ -1,0 +1,108 @@
+# ML profile (phase 2): MLflow (experiments and model registry) and the JupyterHub workbench. The training
+# job (ml-train) has its own profile, ml-jobs, so `up` never starts it.
+#
+#   COMPOSE_PROFILES=core,pipeline,ml docker compose up -d
+#   docker compose --profile core --profile ml --profile ml-jobs run --rm ml-train
+#
+# Notebooks and training jobs run on their own network, hdw-ml. It reaches only the warehouse (login hdw_ml:
+# schemas ml and mart, read-only), MLflow and Keycloak: never Kafka (which carries identifiable change events),
+# the API, OPA, object storage or the source systems.
+#
+# Included from ../docker-compose.yml; relative paths resolve against this directory (compose/).
+
+x-ml-env: &ml-env
+  HDW_ML_DSN: postgresql://hdw_ml:${HDW_ML_PASSWORD:?run scripts/init-env.sh first}@warehouse:5432/hdw
+  MLFLOW_TRACKING_URI: http://mlflow:5000
+  PYTHONPATH: /srv/ml/lib
+  # Artifacts go through the MLflow server both ways: hdw-ml cannot reach object storage for presigned transfers.
+  MLFLOW_ENABLE_PROXY_MULTIPART_DOWNLOAD: "false"
+  MLFLOW_ENABLE_PROXY_MULTIPART_UPLOAD: "false"
+
+services:
+  mlflow:
+    build: ../ml/mlflow
+    image: hdw/mlflow:3.17.2
+    profiles: [ml]
+    restart: unless-stopped
+    environment:
+      MLFLOW_BACKEND_STORE_URI: postgresql+psycopg2://mlflow:${MLFLOW_DB_PASSWORD:?}@meta-db:5432/mlflow
+      MLFLOW_S3_ENDPOINT_URL: http://objectstore:8333
+      # Its own storage key, limited to the hdw-mlflow bucket (see objectstore in ../docker-compose.yml).
+      AWS_ACCESS_KEY_ID: ${HDW_S3_MLFLOW_ACCESS_KEY:?}
+      AWS_SECRET_ACCESS_KEY: ${HDW_S3_MLFLOW_SECRET_KEY:?}
+      AWS_DEFAULT_REGION: us-east-1
+      # GenAI background jobs are not used here; off, they would start extra server processes.
+      MLFLOW_SERVER_ENABLE_JOB_EXECUTION: "false"
+    ports: ["${HDW_BIND_ADDR:-127.0.0.1}:5000:5000"]
+    mem_limit: 768m
+    depends_on:
+      meta-db: {condition: service_healthy}
+      objectstore: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+    networks: [hdw, hdw-ml]
+
+  jupyterhub:
+    build: ../ml/workbench
+    image: hdw/workbench:5.4.6
+    profiles: [ml]
+    restart: unless-stopped
+    command: ["jupyterhub", "-f", "/srv/jupyterhub/jupyterhub_config.py"]
+    environment:
+      <<: *ml-env
+      HDW_AUTH_MODE: ${HDW_AUTH_MODE:-dev}
+      JUPYTERHUB_DEV_PASSWORD: ${JUPYTERHUB_DEV_PASSWORD:-}
+      JUPYTERHUB_OAUTH_CLIENT_SECRET: ${JUPYTERHUB_OAUTH_CLIENT_SECRET:-}
+      HDW_KEYCLOAK_PUBLIC_URL: ${HDW_KEYCLOAK_PUBLIC_URL:-http://localhost:8080}
+      JUPYTERHUB_PUBLIC_URL: ${JUPYTERHUB_PUBLIC_URL:-http://localhost:8888}
+    volumes:
+      - ../ml/jupyterhub/jupyterhub_config.py:/srv/jupyterhub/jupyterhub_config.py:ro
+      - ../ml/notebooks:/srv/ml/notebooks:ro
+      - ../ml/lib:/srv/ml/lib:ro
+      - jupyterhub-state:/srv/jupyterhub/state
+      - jupyterhub-home:/home
+    ports: ["${HDW_BIND_ADDR:-127.0.0.1}:8888:8000"]
+    mem_limit: 1536m
+    depends_on:
+      mlflow: {condition: service_healthy}
+      warehouse: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/hub/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+    networks: [hdw-ml]
+
+  ml-train:
+    image: hdw/workbench:5.4.6
+    profiles: [ml-jobs]
+    command: ["python3", "/srv/ml/readmission/train.py"]
+    user: "65534:65534"
+    environment:
+      <<: *ml-env
+      PGAPPNAME: ml-train:readmission
+      HOME: /tmp
+      MPLCONFIGDIR: /tmp/matplotlib
+    volumes:
+      - ../ml/readmission:/srv/ml/readmission:ro
+      - ../ml/lib:/srv/ml/lib:ro
+    mem_limit: 1g
+    depends_on:
+      mlflow: {condition: service_healthy}
+      warehouse: {condition: service_healthy}
+    networks: [hdw-ml]
+
+volumes:
+  jupyterhub-state:
+  jupyterhub-home:
+
+networks:
+  hdw:
+    name: hdw
+  hdw-ml:
+    name: hdw-ml

@@ -1,0 +1,133 @@
+# Identity profile: Keycloak (realm "hdw"), the APISIX gateway (standalone, no etcd) and the shared
+# metadata Postgres used by Keycloak, Airflow and Superset.
+#
+# Included from ../docker-compose.yml with a top-level `include:`. Relative paths below resolve
+# against this file's directory (compose/).
+#
+# Every secret has a DEV ONLY default so `docker compose config` works without an .env file.
+# Set the HDW_* variables in .env (or your secret store) for anything other than a laptop.
+# Host ports bind to ${HDW_BIND_ADDR:-127.0.0.1} so dev services are not exposed on the LAN.
+
+services:
+  meta-db:
+    image: postgres:18.6
+    profiles: [identity, orchestration, bi, ml]
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: hdw_meta
+      POSTGRES_DB: hdw_meta
+      POSTGRES_PASSWORD: ${META_DB_PASSWORD:-hdw-meta-dev-only}
+      # Read by meta-db/init.sh on first start to create one database + login per tool.
+      KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-keycloak-dev-only}
+      AIRFLOW_DB_PASSWORD: ${AIRFLOW_DB_PASSWORD:-airflow-dev-only}
+      SUPERSET_DB_PASSWORD: ${SUPERSET_DB_PASSWORD:-superset-dev-only}
+      MLFLOW_DB_PASSWORD: ${MLFLOW_DB_PASSWORD:-mlflow-dev-only}
+    volumes:
+      # PostgreSQL 18 images keep data under /var/lib/postgresql (versioned subdirectory inside).
+      - meta-db-data:/var/lib/postgresql
+      - ./meta-db/init.sh:/docker-entrypoint-initdb.d/10-tool-databases.sh:ro
+    healthcheck:
+      # TCP check: the init-time server only listens on the unix socket, so this turns healthy
+      # only after the init script has finished and the real server is up.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -p 5432 -U hdw_meta -d hdw_meta"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    networks: [hdw]
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2
+    profiles: [identity]
+    restart: unless-stopped
+    command: ["start-dev", "--import-realm"]
+    # Dev users' passwords (scripts/init-env.sh writes this git-ignored file). They fill the ${...} placeholders in
+    # hdw-realm.json on the first import.
+    env_file:
+      - path: ../identity/keycloak/dev-users.env
+        required: false
+    environment:
+      KC_DB: postgres
+      KC_DB_URL_HOST: meta-db
+      KC_DB_URL_PORT: "5432"
+      KC_DB_URL_DATABASE: keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-keycloak-dev-only}
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USER:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-keycloak-admin-dev-only}
+      # One public issuer for every token (browser and service-to-service). Backchannel endpoints
+      # (token, certs, userinfo) still answer on http://keycloak:8080 inside the network.
+      KC_HOSTNAME: ${HDW_KEYCLOAK_PUBLIC_URL:-http://localhost:8080}
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HTTP_PORT: "8080"
+      KC_HEALTH_ENABLED: "true"
+      KC_METRICS_ENABLED: "true"
+      KC_LOG_LEVEL: info
+      # Resolved by the ${...} placeholders in hdw-realm.json during --import-realm.
+      SUPERSET_OAUTH_CLIENT_SECRET: ${SUPERSET_OAUTH_CLIENT_SECRET:-superset-oidc-dev-only}
+      JUPYTERHUB_OAUTH_CLIENT_SECRET: ${JUPYTERHUB_OAUTH_CLIENT_SECRET:-jupyterhub-oidc-dev-only}
+    volumes:
+      - ../identity/keycloak/hdw-realm.json:/opt/keycloak/data/import/hdw-realm.json:ro
+    ports:
+      - "${HDW_BIND_ADDR:-127.0.0.1}:8080:8080"
+    depends_on:
+      meta-db:
+        condition: service_healthy
+    healthcheck:
+      # The image has no curl; use bash /dev/tcp against the management port (9000).
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/9000 &&
+          printf 'GET /health/ready HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3 &&
+          IFS= read -r status <&3 && [[ "$$status" == *" 200 "* ]]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 120s
+    networks: [hdw, hdw-ml]   # hdw-ml: JupyterHub calls the token and userinfo endpoints
+
+  apisix:
+    image: apache/apisix:3.19.0-debian
+    profiles: [identity]
+    restart: unless-stopped
+    environment:
+      # Standalone, file-driven mode: routes come from conf/apisix.yaml; no etcd, no Admin API.
+      APISIX_STAND_ALONE: "true"
+      # Used by apisix.yaml (${{HDW_OIDC_ISSUER}}); must equal the Keycloak issuer above.
+      HDW_OIDC_ISSUER: ${HDW_KEYCLOAK_PUBLIC_URL:-http://localhost:8080}/realms/hdw
+    volumes:
+      - ../gateway/apisix/config.yaml:/usr/local/apisix/conf/config.yaml:ro
+      - ../gateway/apisix/apisix.yaml:/usr/local/apisix/conf/apisix.yaml:ro
+    ports:
+      - "${HDW_BIND_ADDR:-127.0.0.1}:9080:9080"
+    depends_on:
+      keycloak:
+        condition: service_started
+    healthcheck:
+      # /status/ready (status API on 127.0.0.1:7085) is 200 only once every worker has loaded
+      # apisix.yaml. The image ships without curl/wget, so use bash /dev/tcp.
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/7085 &&
+          printf 'GET /status/ready HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3 &&
+          IFS= read -r status <&3 && [[ "$$status" == *" 200 "* ]]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    networks: [hdw]
+
+volumes:
+  meta-db-data:
+
+networks:
+  hdw:
+    name: hdw
+  hdw-ml:
+    name: hdw-ml

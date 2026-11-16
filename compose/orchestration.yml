@@ -1,0 +1,86 @@
+# Orchestration profile: Airflow 3 in `airflow standalone` mode (dev only), running the HDW DAGs.
+#
+# Included from ../docker-compose.yml with a top-level `include:`. Relative paths resolve against
+# this file's directory (compose/). meta-db is defined in identity.yml (profiles identity,
+# orchestration, bi); the warehouse lives in the core profile and connect/source-ehr in the
+# pipeline profile, so run with e.g. COMPOSE_PROFILES=core,pipeline,orchestration.
+#
+# Every secret has a DEV ONLY default. Passwords placed inside a DSN/URL must be URL-safe
+# (or percent-encoded).
+
+services:
+  airflow:
+    build:
+      context: ../orchestration/airflow
+    image: hdw/airflow:3.3.2-dbt
+    profiles: [orchestration]
+    restart: unless-stopped
+    command:
+      - bash
+      - -c
+      - |
+        set -euo pipefail
+        # Seed SimpleAuthManager's password file from AIRFLOW_ADMIN_PASSWORD when it is set;
+        # otherwise Airflow generates a password and prints it to the log on first start.
+        if [ -n "$${AIRFLOW_ADMIN_PASSWORD:-}" ]; then
+          python -c 'import json, os; p = os.environ["AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_PASSWORDS_FILE"]; f = open(p, "w"); json.dump({"admin": os.environ["AIRFLOW_ADMIN_PASSWORD"]}, f); f.close(); os.chmod(p, 0o600)'
+        fi
+        exec airflow standalone
+    environment:
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:${AIRFLOW_DB_PASSWORD:-airflow-dev-only}@meta-db:5432/airflow
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+      # Empty = connections/variables stored unencrypted (dev). Set a Fernet key outside dev.
+      AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY:-}
+      AIRFLOW__API__SECRET_KEY: ${AIRFLOW_API_SECRET_KEY:-airflow-api-secret-dev-only}
+      AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW_JWT_SECRET:-airflow-jwt-secret-dev-only}
+      AIRFLOW__API__EXPOSE_CONFIG: "false"
+      # SimpleAuthManager (dev only): user "admin" with role admin.
+      AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_USERS: admin:admin
+      AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_PASSWORDS_FILE: /opt/airflow/simple_auth_manager_passwords.json
+      AIRFLOW_ADMIN_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD:-}
+      # --- read by the DAGs in orchestration/airflow/dags ---
+      HDW_CONNECT_URL: http://connect:8083
+      # Writes audit.pipeline_run / audit.dq_result and counts staging.*: needs hdw_owner rights,
+      # so it logs in as hdw_dbt (member of hdw_owner), the same login dbt uses.
+      HDW_WAREHOUSE_DSN: ${HDW_WAREHOUSE_DSN:-postgresql://hdw_dbt:${HDW_DBT_PASSWORD:-}@warehouse:5432/hdw}
+      # Source login for the nightly row-count reconciliation. Dev default: the Debezium login,
+      # which has SELECT on ehr/billing/erp in the demo `source` database. Use a dedicated
+      # read-only login outside dev.
+      HDW_SOURCE_DSN: ${HDW_SOURCE_DSN:-postgresql://debezium:${DEBEZIUM_PASSWORD:-}@source-ehr:5432/source}
+      HDW_SCHEDULE_TZ: ${HDW_SCHEDULE_TZ:-UTC}
+      # --- read by pipeline/dbt/profiles.yml ---
+      DBT_HOST: warehouse
+      DBT_PORT: "5432"
+      DBT_USER: hdw_dbt
+      DBT_PASSWORD: ${HDW_DBT_PASSWORD:-}
+      DBT_PROFILES_DIR: /opt/hdw/dbt
+      # The project is mounted read-only: keep dbt's writable output in the container.
+      DBT_TARGET_PATH: /tmp/hdw-dbt/target
+      DBT_LOG_PATH: /tmp/hdw-dbt/logs
+      DBT_SEND_ANONYMOUS_USAGE_STATS: "false"
+      DBT_USE_COLORS: "false"
+    volumes:
+      - ../orchestration/airflow/dags:/opt/airflow/dags:ro
+      - ../pipeline/dbt:/opt/hdw/dbt:ro
+      - airflow-logs:/opt/airflow/logs
+    ports:
+      - "${HDW_BIND_ADDR:-127.0.0.1}:8082:8080"
+    depends_on:
+      meta-db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/api/v2/monitor/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 180s
+    networks: [hdw]
+
+volumes:
+  airflow-logs:
+
+networks:
+  hdw:
+    name: hdw
