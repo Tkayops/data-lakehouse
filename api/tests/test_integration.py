@@ -177,3 +177,62 @@ def test_audit_endpoint_is_auditor_only():
 def test_database_fails_closed_without_session_context():
     assert sql("SELECT count(*) AS n FROM clinical_inpatient.admission", dsn=API_DSN)[0]["n"] == 0
     assert sql("SELECT count(*) AS n FROM claims.claim", dsn=API_DSN)[0]["n"] == 0
+
+
+# FHIR types and KPI areas added with the planning-whiteboard data --------------------------------------
+FHIR_AND_DATA = "user/*.rs hdw/*.read"
+NEW_FHIR_TYPES = ["ServiceRequest", "Observation", "DiagnosticReport", "DocumentReference", "Procedure", "Medication",
+                  "MedicationRequest", "MedicationDispense", "Device", "Location"]
+
+
+def test_new_fhir_types_search_and_read():
+    for rtype in NEW_FHIR_TYPES:
+        r = get(f"/fhir/{rtype}?_count=2", purpose="TREAT", **CLIN)
+        assert r.status_code == 200, rtype
+        entries = r.json().get("entry", [])
+        assert entries, f"no {rtype} visible to a clinician at F001"
+        rid = entries[0]["resource"]["id"]
+        one = get(f"/fhir/{rtype}/{rid}", purpose="TREAT", **CLIN)
+        assert one.status_code == 200 and one.json()["resourceType"] == rtype
+
+
+def test_observation_category_selects_lab_or_vital_signs():
+    lab = get("/fhir/Observation?category=laboratory&_count=5", purpose="TREAT", **CLIN).json()["entry"]
+    vitals = get("/fhir/Observation?category=vital-signs&_count=5", purpose="TREAT", **CLIN).json()["entry"]
+    assert {e["resource"]["category"][0]["coding"][0]["code"] for e in lab} == {"laboratory"}
+    assert {e["resource"]["category"][0]["coding"][0]["code"] for e in vitals} == {"vital-signs"}
+    assert get("/fhir/Observation?category=blood", purpose="TREAT", **CLIN).status_code == 400
+    assert get("/fhir/Encounter?class=AMB&_count=2", purpose="TREAT", **CLIN).status_code == 200
+
+
+def test_hiv_labelled_tests_and_medicines_need_the_label():
+    for path in ("/fhir/ServiceRequest?code=25836-8&_count=20", "/fhir/MedicationRequest?medication=Medication/D011&_count=20"):
+        assert not get(path, purpose="TREAT", **CLIN).json().get("entry"), path
+        with_label = get(path, purpose="TREAT", sensitivity=["HIV"], **CLIN).json().get("entry")
+        assert with_label and all(any(s["code"] == "HIV" for s in e["resource"]["meta"]["security"]) for e in with_label)
+
+
+def test_preauthorisation_approver_is_masked_below_full_claims_access():
+    def approvers(role, purpose):
+        r = get("/fhir/Claim?use=preauthorization&_count=5", role=role, purpose=purpose, scope=FHIR_AND_DATA)
+        assert r.status_code == 200
+        return [x for e in r.json()["entry"] for x in e["resource"].get("extension", []) if x["url"] == "urn:hdw:approver"]
+    assert approvers("claims_officer", "HPAYMT")
+    assert not approvers("finance_analyst", "HPAYMT")
+    r = get("/fhir/Claim?use=claim&_count=5", role="claims_officer", purpose="HPAYMT")
+    assert r.status_code == 200 and all(e["resource"]["use"] == "claim" for e in r.json()["entry"])
+
+
+def test_new_domains_follow_the_role_matrix():
+    r = get("/fhir/ServiceRequest?_count=1", role="finance_analyst", purpose="HOPERAT", scope=FHIR_AND_DATA)
+    assert r.status_code == 403
+    assert any("aggregate access only" in i.get("diagnostics", "") for i in r.json()["issue"])
+    assert get("/fhir/Device?_count=1", role="claims_officer", purpose="HPAYMT").status_code == 403
+    assert get("/fhir/ChargeItem?code=theatre&_count=1", role="claims_officer", purpose="HPAYMT").status_code == 200
+
+
+def test_new_kpi_areas():
+    for area in ("costs", "insurance", "investigations", "theatre", "pharmacy", "operations"):
+        r = get(f"/api/v1/kpis/{area}", role="executive", purpose="HOPERAT")
+        assert r.status_code == 200 and r.json()["months"], area
+    assert get("/api/v1/kpis/pharmacy", role="sales_analyst", purpose="HOPERAT").status_code == 403

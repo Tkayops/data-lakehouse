@@ -144,7 +144,7 @@ Use the same profiles you started with. Every long-running service restarts by i
 | `db/backup/` | Backup sidecar (Barman Cloud: WAL archiving and nightly base backups to object storage) and the restore drill. |
 | `monitoring/` | Prometheus, 13 alert rules with unit tests, Grafana "HDW Operations" dashboard, exporters. |
 | `policy/` | Open Policy Agent policies (Rego) and 104 tests: roles, purposes, SMART scopes, FHIR Consent, labels, masks. |
-| `api/` | FastAPI Data API: FHIR R4 facade and governed datasets. Unit and integration tests in `api/tests/`. |
+| `api/` | FastAPI Data API: FHIR R4 facade (17 resource types), governed datasets and KPIs (12 areas). Unit and integration tests in `api/tests/`. |
 | `identity/`, `gateway/` | Keycloak realm (roles, SMART scopes, dev users) and APISIX gateway (standalone mode). |
 | `orchestration/` | Airflow DAGs: build every 15 minutes (then the ML zone), nightly source reconciliation. |
 | `ml/` | Phase 2: JupyterHub, MLflow, the readmission model's training and approval scripts. See [ml/README.md](ml/README.md). |
@@ -175,12 +175,12 @@ docker compose --profile core --profile tools run --rm dbt build      # data tes
 
 Phase 1 is built and tested on a 7 GB laptop, with 16 services running together:
 - Warehouse, row-level security (fails closed), pipeline with inserts, updates and deletes, write-audit-publish.
-- 104 policy tests, 207 data tests, 24 API tests.
+- 104 policy tests, 207 data tests, 24 API tests (now 118, 319 and 30: see below).
 - Keycloak token through APISIX; Superset dashboard queries.
 - **Backups:** WAL archiving and base backups to object storage. The restore drill matches the live warehouse on every key table, including a change made 17 seconds after the base backup.
 - **Monitoring:** 4 scrape targets up, 13 alert rules (unit-tested), and the Grafana dashboard. The exporter login can read counts only, never audit rows.
 - **Raw archive:** 58,076 change events in Iceberg, exactly matching Kafka minus 2 deletion markers.
-- **FHIR validation:** 300 sampled resources across 6 types, identified and de-identified, 0 errors. A deliberately broken Encounter is rejected.
+- **FHIR validation:** 800 sampled resources across all 17 types, identified and de-identified, 0 errors. A deliberately broken Encounter is rejected.
 - **Airflow:** the 15-minute build and nightly reconciliation both succeed; all 6 reconciliation checks pass.
 
 Phase 2 (ML), built and tested 7 Nov 2026 alongside the 16 services above:
@@ -194,7 +194,8 @@ Whiteboard data, built and tested 16 Nov 2026 (four stages, one commit each):
 - **Investigations and procedures:** a laboratory information system as a new source; new domain `diagnostics` (LOINC-coded orders, results with reference ranges, reports, copies of records kept as evidence); procedures, theatre bookings, discharge summaries, symptoms and advice.
 - **Pharmacy:** new domain `pharmacy` (medicines with active ingredients and strengths, prescriptions, dispensing, stock-outs).
 - **Operations:** new domain `operations` (asset register with medical devices and maintenance, ward beds, staffing, utilities).
-- 52 published tables, 17 marts (dashboard views), 319 data tests, 118 policy tests. HIV, mental-health and substance-use labels apply to the new tests and prescriptions as to every other record.
+- 52 published tables, 17 marts (dashboard views), 319 data tests, 118 policy tests, 30 API tests.
+- **API:** 11 more FHIR types (ServiceRequest, Observation for lab results and vital signs, DiagnosticReport, DocumentReference, Procedure, Medication, MedicationRequest, MedicationDispense, ChargeItem, Device, Location), Claim with `use=preauthorization`, and KPI areas costs, insurance, investigations, theatre, pharmacy and operations. HIV, mental-health and substance-use labels apply to the new tests and prescriptions as to every other record.
 
 Not built in the pilot (planned after it): NiFi for sources without change-data-capture, OpenBao, OpenSearch, Kubernetes manifests and failover, Alertmanager routing, and the bulk export endpoint.
 

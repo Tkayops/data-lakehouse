@@ -421,6 +421,116 @@
         "display.on.consent.screen": "true",
         "consent.screen.text": "Read /api/v1 datasets in the operations schema"
       }
+    },
+    {
+      "name": "user/ServiceRequest.rs",
+      "description": "SMART v2: read and search ServiceRequest",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "SMART v2: read and search ServiceRequest"
+      }
+    },
+    {
+      "name": "user/Observation.rs",
+      "description": "SMART v2: read and search Observation",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "SMART v2: read and search Observation"
+      }
+    },
+    {
+      "name": "user/DiagnosticReport.rs",
+      "description": "SMART v2: read and search DiagnosticReport",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "SMART v2: read and search DiagnosticReport"
+      }
+    },
+    {
+      "name": "user/DocumentReference.rs",
+      "description": "SMART v2: read and search DocumentReference",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "SMART v2: read and search DocumentReference"
+      }
+    },
+    {
+      "name": "user/Procedure.rs",
+      "description": "SMART v2: read and search Procedure",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "SMART v2: read and search Procedure"
+      }
+    },
+    {
+      "name": "user/Medication.rs",
+      "description": "SMART v2: read and search Medication",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "SMART v2: read and search Medication"
+      }
+    },
+    {
+      "name": "user/MedicationRequest.rs",
+      "description": "SMART v2: read and search MedicationRequest",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "SMART v2: read and search MedicationRequest"
+      }
+    },
+    {
+      "name": "user/MedicationDispense.rs",
+      "description": "SMART v2: read and search MedicationDispense",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "SMART v2: read and search MedicationDispense"
+      }
+    },
+    {
+      "name": "user/ChargeItem.rs",
+      "description": "SMART v2: read and search ChargeItem",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "SMART v2: read and search ChargeItem"
+      }
+    },
+    {
+      "name": "user/Device.rs",
+      "description": "SMART v2: read and search Device",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "SMART v2: read and search Device"
+      }
+    },
+    {
+      "name": "user/Location.rs",
+      "description": "SMART v2: read and search Location",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true",
+        "consent.screen.text": "SMART v2: read and search Location"
+      }
     }
   ],
   "clients": [
@@ -509,7 +619,18 @@
         "hdw/operations.read",
         "hdw/mart.read",
         "hdw/governance.read",
-        "hdw/audit.read"
+        "hdw/audit.read",
+        "user/ServiceRequest.rs",
+        "user/Observation.rs",
+        "user/DiagnosticReport.rs",
+        "user/DocumentReference.rs",
+        "user/Procedure.rs",
+        "user/Medication.rs",
+        "user/MedicationRequest.rs",
+        "user/MedicationDispense.rs",
+        "user/ChargeItem.rs",
+        "user/Device.rs",
+        "user/Location.rs"
       ]
     },
     {

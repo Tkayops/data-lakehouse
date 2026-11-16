@@ -211,8 +211,8 @@ async def fhir_search(rtype: str, request: Request):
         raise ApiError(404, "not-found", f"Resource type {rtype} is not supported.")
     q = request.query_params
     p = {k: q[k] for k in q}
-    if rtype == "Encounter" and p.get("class") not in (None, "IMP", "AMB"):
-        raise ApiError(400, "invalid", "class must be IMP or AMB.")
+    if t.choice and p.get(t.choice[0]) not in (None, *t.choice[1]):
+        raise ApiError(400, "invalid", f"{t.choice[0]} must be one of: {', '.join(t.choice[1])}.")
     try:
         count = max(1, min(int(p.get("_count", 50)), 100))
     except ValueError:
@@ -229,7 +229,7 @@ async def fhir_search(rtype: str, request: Request):
     for name, col in t.params.items():
         if name in p:
             v = p[name]
-            v = unquote_id(_strip_ref(v, {"patient": "Patient", "encounter": "Encounter"}.get(name, ""))) if name in fhir.ID_PARAMS else v
+            v = unquote_id(_strip_ref(v, fhir.REF_PREFIX.get(name, ""))) if name in fhir.ID_PARAMS else v
             args.append(v)
             where.append(f"t.{col} = ${len(args)}")
     if t.date_param and t.date_param[0] in q:
@@ -412,6 +412,50 @@ KPIS = {
         SELECT month, sum(purchase_orders) AS purchase_orders, sum(spend) AS spend,
                round(avg(avg_lead_time_days), 1) AS avg_lead_time_days
           FROM mart.procurement_monthly GROUP BY month"""),
+    # What care costs, by category: consultations, tests, procedures and operations, stays, medicines and the rest.
+    "costs": ("finance", """
+        SELECT month, sum(total_amount) AS charged,
+               sum(total_amount) FILTER (WHERE category = 'consultation') AS consultations,
+               sum(total_amount) FILTER (WHERE category IN ('laboratory', 'imaging')) AS tests,
+               sum(total_amount) FILTER (WHERE category IN ('procedure', 'theatre')) AS procedures_and_operations,
+               sum(total_amount) FILTER (WHERE category IN ('accommodation', 'attendant', 'meals')) AS hospital_stay,
+               sum(total_amount) FILTER (WHERE category = 'pharmacy') AS medicines,
+               sum(total_amount) FILTER (WHERE category IN ('transport', 'other')) AS other,
+               round(sum(total_amount) FILTER (WHERE care_setting = 'outpatient' AND category = 'consultation')
+                     / nullif(sum(encounters) FILTER (WHERE care_setting = 'outpatient' AND category = 'consultation'), 0), 2)
+                 AS avg_consultation_cost
+          FROM mart.cost_by_category_monthly GROUP BY month"""),
+    "insurance": ("claims", """
+        SELECT quarter AS month, sum(requests) AS preauth_requests, sum(denied) AS preauth_denied,
+               round(sum(approval_rate_pct * requests) / nullif(sum(requests) FILTER (WHERE approval_rate_pct IS NOT NULL), 0), 1)
+                 AS preauth_approval_rate_pct,
+               sum(requested_amount) AS preauth_requested_amount, sum(approved_amount) AS preauth_approved_amount
+          FROM mart.preauthorization_quarterly GROUP BY quarter"""),
+    "investigations": ("diagnostics", """
+        SELECT month, sum(orders) AS orders, sum(cancelled) AS cancelled,
+               round(sum(abnormal_pct * orders) / nullif(sum(orders) FILTER (WHERE abnormal_pct IS NOT NULL), 0), 1) AS abnormal_pct,
+               round(sum(median_turnaround_hours * orders) / nullif(sum(orders) FILTER (WHERE median_turnaround_hours IS NOT NULL), 0), 1)
+                 AS turnaround_hours
+          FROM mart.investigations_monthly GROUP BY month"""),
+    "theatre": ("clinical_inpatient", """
+        SELECT month, sum(bookings) AS bookings, sum(completed) AS completed,
+               sum(cancelled_or_postponed) AS cancelled_or_postponed,
+               round(sum(cancellation_rate_pct * bookings) / nullif(sum(bookings) FILTER (WHERE cancellation_rate_pct IS NOT NULL), 0), 1)
+                 AS cancellation_rate_pct,
+               sum(hours_operating) AS hours_operating
+          FROM mart.theatre_monthly GROUP BY month"""),
+    "pharmacy": ("pharmacy", """
+        SELECT month, sum(prescriptions) AS prescriptions, sum(dispensed) AS dispensed, sum(not_dispensed) AS not_dispensed,
+               round(sum(fill_rate_pct * prescriptions) / nullif(sum(prescriptions) FILTER (WHERE fill_rate_pct IS NOT NULL), 0), 1)
+                 AS fill_rate_pct,
+               sum(dispensed_value) AS dispensed_value
+          FROM mart.pharmacy_dispensing_monthly GROUP BY month"""),
+    "operations": ("operations", """
+        SELECT u.month, u.utility_cost, u.electricity_kwh, s.staffing_fill_rate_pct
+          FROM (SELECT month, sum(cost) AS utility_cost, sum(quantity) FILTER (WHERE utility = 'electricity') AS electricity_kwh
+                  FROM mart.operations_utilities_monthly GROUP BY month) u
+          FULL JOIN (SELECT month, round(100.0 * sum(worked_shifts) / nullif(sum(planned_shifts), 0), 1) AS staffing_fill_rate_pct
+                       FROM mart.operations_staffing_monthly GROUP BY month) s USING (month)"""),
 }
 
 

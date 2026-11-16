@@ -327,7 +327,7 @@ story += [P("The data lakehouse brings the hospital's domains together in two ti
             "with a restore drill, monitoring, a raw archive and FHIR validation. Phase 2 adds de-identified training data, a "
             "notebook workbench, a model registry and the first model. The data map from the planning whiteboard is built: itemised "
             "costs, insurance benefits, investigations, procedures and theatre, pharmacy, and hospital operations. 118 policy "
-            "tests, 335 data tests and 24 API tests pass.", "lead")]
+            "tests, 335 data tests and 30 API tests pass.", "lead")]
 story += bullets([
     "**What it does:** pulls data from existing systems through change-data-capture (and, planned, OCR for scanned paper), checks it, publishes it in one transaction, "
     "and serves it through a FHIR R4 API and dashboards. Access follows roles, purpose of use, patient consent and sensitivity labels.",
@@ -554,19 +554,25 @@ story += [P("Base URL behind the gateway: `https://<host>/` (locally `http://loc
 story += [table([["Endpoint", "Returns"],
                  ["GET /health", "Database and policy engine status (no token needed)"],
                  ["GET /fhir/metadata", "FHIR CapabilityStatement (no token needed)"],
-                 ["GET /fhir/{type}", "FHIR searchset Bundle, keyset paged. Types: Patient, Encounter, Condition, Claim, Coverage, Invoice"],
+                 ["GET /fhir/{type}", "FHIR searchset Bundle, keyset paged. Types: Patient, Encounter, Condition, Observation (lab results, vital signs), ServiceRequest, DiagnosticReport, DocumentReference, Procedure, Medication, MedicationRequest, MedicationDispense, Claim (claims and pre-authorisations), Coverage, Invoice, ChargeItem, Device, Location"],
                  ["GET /fhir/{type}/{id}", "One FHIR resource; 404 if it doesn't exist or isn't visible to the caller"],
                  ["GET /api/v1/catalog", "Datasets the caller may read, with visible and filterable columns"],
                  ["GET /api/v1/datasets/{schema}/{table}", "Rows with column selection, filters, keyset paging and masking"],
-                 ["GET /api/v1/kpis/{area}", "12 months of headline figures: inpatient, outpatient, claims, finance, sales, procurement"],
+                 ["GET /api/v1/kpis/{area}", "12 months of headline figures: inpatient, outpatient, claims, finance, sales, procurement, costs, insurance, investigations, theatre, pharmacy, operations"],
                  ["GET /api/v1/audit", "Audit events; auditor role only"]],
                 [0.38, 0.62], bold_first=True)]
 story += H2("Search and filter parameters")
 story += [table([["Endpoint", "Parameters"],
                  ["Encounter", "patient, class (IMP or AMB), status, date (ge, gt, le, lt prefixes), _count (up to 100), _cursor"],
                  ["Condition", "patient, encounter, code, recorded-date"],
-                 ["Claim", "patient, insurer, status, created"],
                  ["Coverage, Invoice", "patient, payor or status, date (Invoice)"],
+                 ["Claim", "use (claim or preauthorization), patient, insurer, status, created"],
+                 ["Observation", "category (laboratory or vital-signs), patient, encounter, code (LOINC), date"],
+                 ["ServiceRequest, DiagnosticReport", "patient, encounter, status, code (LOINC), authored or issued"],
+                 ["DocumentReference, Procedure", "patient, encounter, date; Procedure also code"],
+                 ["Medication, MedicationRequest, MedicationDispense", "code (ATC); patient, encounter, status, medication, authoredon or whenhandedover"],
+                 ["ChargeItem", "patient, encounter, code (cost category), entered-date"],
+                 ["Device, Location", "organization (facility), type or name, status"],
                  ["Datasets", "columns=a,b · limit · after=<cursor> · <column>=<value> · <time column>__gte / __lte / __gt / __lt"]],
                 [0.22, 0.78], bold_first=True)]
 story += [P("Only columns listed as filterable in the catalogue can be filtered, and masked columns can never be filtered. "
@@ -771,13 +777,13 @@ story += [table([["Suite", "Tests", "Covers", "Result"],
                  ["dbt data tests", "319", "Keys, foreign keys across domains, allowed values, code sets, mart grain; every itemised invoice adds up to its total", "All pass"],
                  ["Whiteboard data, end to end", "5", "Labelled HIV tests and antiretrovirals hidden without the label and shown with it; finance sees charges but not lab rows; claims officers see approvers, finance analysts do not; operations closed to claims officers", "All pass"],
                  ["API unit tests", "8", "Masking, FHIR mapping, de-identification, date search, fail-closed context", "All pass"],
-                 ["API integration tests", "16", "All roles end to end, consent and break-glass audit, paging, injection, catalogue, database fail-closed", "All pass"],
+                 ["API integration tests", "22", "All roles end to end, consent and break-glass audit, paging, injection, catalogue, database fail-closed, every new FHIR type, HIV labels on tests and medicines, KPI areas", "All pass"],
                  ["Pipeline change test", "3", "Insert, update and delete in the source reach the lakehouse", "All pass"],
                  ["Publish safety test", "1", "One bad row blocks the whole publish; the next clean run publishes", "Pass"],
                  ["Gateway test", "4", "Keycloak token accepted; no token and forged token rejected; public metadata", "All pass"],
                  ["Restore drill", "8", "Rebuild from base backup and WAL; row counts match live, including a change 17 s after the backup", "Pass"],
                  ["Raw archive check", "1", "58,076 events archived = 58,078 Kafka messages minus 2 deletion markers", "Pass"],
-                 ["FHIR validation", "300", "6 resource types, identified and de-identified, against base R4; a broken resource is rejected", "0 errors"],
+                 ["FHIR validation", "800", "17 resource types, identified and de-identified, against base R4 and its vital-sign profiles; a broken resource is rejected", "0 errors"],
                  ["Alert rule tests", "9", "promtool unit tests for staleness, break-glass, audit failures, error rate, lag, denials", "All pass"],
                  ["Airflow runs", "2 DAGs", "15-minute build publishes, then rebuilds the ML zone; nightly reconciliation 6 of 6 checks pass", "All pass"],
                  ["ML zone data tests", "16", "No identifier columns; no refused or restricted patient; keys, labels and features in range", "All pass"],

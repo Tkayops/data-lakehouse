@@ -48,6 +48,13 @@ class Dataset:
         return self.source_domains if self.kind == "aggregate" else [self.domain]
 
 
+
+async def _init_connection(conn):
+    """Decode json columns (json_agg results such as claim lines and medicine ingredients) into Python objects;
+    asyncpg returns them as strings otherwise."""
+    await conn.set_type_codec("json", encoder=json.dumps, decoder=json.loads, schema="pg_catalog")
+
+
 class Database:
     def __init__(self, s: Settings):
         self.s = s
@@ -58,7 +65,7 @@ class Database:
         self._lock = asyncio.Lock()
 
     async def start(self):
-        common = dict(min_size=1, max_size=10, server_settings={
+        common = dict(min_size=1, max_size=10, init=_init_connection, server_settings={
             "application_name": "hdw-api", "statement_timeout": str(self.s.statement_timeout_ms)})
         self.pool = await asyncpg.create_pool(self.s.db_dsn, **common)
         self.read_pool = (await asyncpg.create_pool(self.s.db_read_dsn, **common)
