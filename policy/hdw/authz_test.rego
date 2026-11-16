@@ -968,3 +968,29 @@ test_auditor_has_no_diagnostics if {
 	d := decide(req(auditor, "HOPERAT", dataset(["diagnostics"])))
 	denied(d)
 }
+
+# ---------------------------------------------------------------------------
+# pharmacy domain (medicines, prescriptions, dispensing)
+# ---------------------------------------------------------------------------
+
+test_clinician_pharmacy_is_care_team if {
+	subject := object.union(clinician, {"scopes": ["hdw/pharmacy.read"]})
+	d := decide(req(subject, "TREAT", dataset(["pharmacy"])))
+	allowed(d, "care_team")
+}
+
+test_finance_analyst_pharmacy_aggregate_only if {
+	d := decide(req(finance_analyst, "HOPERAT", dataset(["pharmacy"])))
+	denied(d)
+	has_reason(d, "aggregate access only")
+}
+
+test_data_scientist_pharmacy_is_deidentified if {
+	d := decide(req(data_scientist, "HRESCH", dataset(["pharmacy"])))
+	allowed(d, "deidentified")
+}
+
+test_auditor_has_no_pharmacy if {
+	d := decide(req(auditor, "HOPERAT", dataset(["pharmacy"])))
+	denied(d)
+}

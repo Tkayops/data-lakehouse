@@ -8,6 +8,7 @@
     "sales",
     "procurement",
     "diagnostics",
+    "pharmacy",
     "audit"
   ],
   "level_rank": {
@@ -31,7 +32,8 @@
         "core": "care_team",
         "clinical_inpatient": "care_team",
         "clinical_outpatient": "care_team",
-        "diagnostics": "care_team"
+        "diagnostics": "care_team",
+        "pharmacy": "care_team"
       }
     },
     "claims_officer": {
@@ -44,7 +46,8 @@
         "clinical_outpatient": "coded",
         "claims": "full",
         "finance": "full",
-        "diagnostics": "coded"
+        "diagnostics": "coded",
+        "pharmacy": "coded"
       }
     },
     "finance_analyst": {
@@ -60,7 +63,8 @@
         "finance": "full",
         "sales": "aggregate",
         "procurement": "aggregate",
-        "diagnostics": "aggregate"
+        "diagnostics": "aggregate",
+        "pharmacy": "aggregate"
       }
     },
     "sales_analyst": {
@@ -82,7 +86,8 @@
         "clinical_outpatient": "aggregate",
         "finance": "aggregate",
         "procurement": "full",
-        "diagnostics": "aggregate"
+        "diagnostics": "aggregate",
+        "pharmacy": "aggregate"
       }
     },
     "executive": {
@@ -97,7 +102,8 @@
         "finance": "aggregate",
         "sales": "aggregate",
         "procurement": "aggregate",
-        "diagnostics": "aggregate"
+        "diagnostics": "aggregate",
+        "pharmacy": "aggregate"
       }
     },
     "data_scientist": {
@@ -112,7 +118,8 @@
         "finance": "masked",
         "sales": "full",
         "procurement": "full",
-        "diagnostics": "deidentified"
+        "diagnostics": "deidentified",
+        "pharmacy": "deidentified"
       }
     },
     "partner": {
@@ -125,7 +132,8 @@
         "clinical_inpatient": "consent",
         "clinical_outpatient": "consent",
         "claims": "own",
-        "diagnostics": "consent"
+        "diagnostics": "consent",
+        "pharmacy": "consent"
       }
     },
     "auditor": {

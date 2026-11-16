@@ -1012,3 +1012,79 @@ models:
   - name: symptom_code
     data_tests:
     - not_null
+- name: pharmacy__medication
+  columns:
+  - name: product_id
+    data_tests:
+    - not_null
+    - unique
+    - relationships:
+        to: ref('core__product')
+        field: product_id
+- name: pharmacy__medication_ingredient
+  data_tests:
+  - unique_combination:
+      columns:
+      - product_id
+      - ingredient
+  columns:
+  - name: product_id
+    data_tests:
+    - not_null
+    - relationships:
+        to: ref('pharmacy__medication')
+        field: product_id
+- name: pharmacy__medication_request
+  columns:
+  - name: prescription_id
+    data_tests:
+    - not_null
+    - unique
+  - name: patient_id
+    data_tests:
+    - not_null
+    - relationships:
+        to: ref('core__patient')
+        field: patient_id
+  - name: encounter_id
+    data_tests:
+    - not_null
+    - relationships:
+        to: ref('core__encounter')
+        field: encounter_id
+  - name: prescriber_provider_id
+    data_tests:
+    - relationships:
+        to: ref('core__provider')
+        field: provider_id
+  - name: product_id
+    data_tests:
+    - not_null
+    - relationships:
+        to: ref('pharmacy__medication')
+        field: product_id
+  - name: status
+    data_tests:
+    - accepted_values:
+        values:
+        - completed
+        - cancelled
+- name: pharmacy__medication_dispense
+  columns:
+  - name: dispense_id
+    data_tests:
+    - not_null
+    - unique
+  - name: prescription_id
+    data_tests:
+    - not_null
+    - relationships:
+        to: ref('pharmacy__medication_request')
+        field: prescription_id
+  - name: status
+    data_tests:
+    - accepted_values:
+        values:
+        - completed
+        - partial
+        - not_dispensed

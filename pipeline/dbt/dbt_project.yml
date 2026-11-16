@@ -36,6 +36,10 @@ vars:
     - diagnostics.diagnostic_report
     - diagnostics.lab_result
     - diagnostics.document
+    - pharmacy.medication
+    - pharmacy.medication_ingredient
+    - pharmacy.medication_request
+    - pharmacy.medication_dispense
     - claims.coverage
     - claims.claim
     - claims.claim_line

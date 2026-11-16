@@ -33,3 +33,9 @@ models:
   - name: theatre_monthly
     description: Operating theatre bookings, cancellations and hours per theatre and month.
     data_tests: [{unique_combination: {columns: [month, facility_id, theatre]}}]
+  - name: pharmacy_dispensing_monthly
+    description: Prescriptions, dispensing and stock-outs per facility, medicine and month; labelled prescriptions excluded.
+    data_tests: [{unique_combination: {columns: [month, facility_id, product_id]}}]
+  - name: pharmacy_availability_monthly
+    description: Medicine stock on hand, stock-outs and reorder alerts per facility and month.
+    data_tests: [{unique_combination: {columns: [month, facility_id, product_id]}}]

@@ -17,6 +17,7 @@ sources:
       - {name: theatre_bookings, identifier: ehr_theatre_bookings}
       - {name: discharge_summaries, identifier: ehr_discharge_summaries}
       - {name: visit_symptoms, identifier: ehr_visit_symptoms}
+      - {name: prescriptions, identifier: ehr_prescriptions}
   - name: billing
     schema: staging
     tables:
@@ -44,6 +45,8 @@ sources:
       - {name: stock_levels, identifier: erp_stock_levels}
       - {name: gl_entries, identifier: erp_gl_entries}
       - {name: budgets, identifier: erp_budgets}
+      - {name: item_ingredients, identifier: erp_item_ingredients}
+      - {name: dispenses, identifier: erp_dispenses}
   - name: lis
     schema: staging
     tables:
