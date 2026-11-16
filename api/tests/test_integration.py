@@ -236,3 +236,45 @@ def test_new_kpi_areas():
         r = get(f"/api/v1/kpis/{area}", role="executive", purpose="HOPERAT")
         assert r.status_code == 200 and r.json()["months"], area
     assert get("/api/v1/kpis/pharmacy", role="sales_analyst", purpose="HOPERAT").status_code == 403
+
+
+# Search over clinical notes (phase 3) ------------------------------------------------------------
+def test_notes_search_finds_highlights_and_pages():
+    r = get("/api/v1/notes/search?q=malaria&_count=5", purpose="TREAT", **CLIN)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["count"] == 5 and body["next"]
+    assert all(x["facility"] == "F001" and "**" in x["snippet"] for x in body["results"])
+    page2 = get(body["next"], purpose="TREAT", **CLIN).json()
+    assert page2["count"] > 0 and not {x["note"] for x in page2["results"]} & {x["note"] for x in body["results"]}
+    only = get("/api/v1/notes/search?q=malaria&type=discharge_summary", purpose="TREAT", **CLIN).json()
+    assert only["count"] > 0 and {x["type"] for x in only["results"]} == {"discharge_summary"}
+
+
+def test_notes_search_hides_labelled_notes_without_the_label():
+    rows = sql("""SELECT a.patient_id, a.encounter_id, a.facility_id FROM clinical_inpatient.admission a
+                    JOIN clinical_inpatient.discharge_summary d ON d.encounter_id = a.encounter_id
+                    JOIN core.patient p ON p.patient_id = a.patient_id
+                   WHERE 'HIV' = ANY (a.sensitivity) AND a.confidentiality IN ('N', 'R')
+                     AND p.confidentiality IN ('N', 'R') AND p.sensitivity <@ ARRAY['HIV'] LIMIT 1""")
+    if not rows:
+        pytest.skip("no HIV-labelled discharge summary in the demo data")
+    patient, encounter = rows[0]["patient_id"], rows[0]["encounter_id"]
+    clin = {**CLIN, "facility_ids": [rows[0]["facility_id"]]}
+    path = f"/api/v1/notes/search?q=admitted&type=discharge_summary&patient={patient}&_count=100"
+    seen = lambda claims: {x["encounter"] for x in get(path, purpose="TREAT", **{**clin, **claims}).json()["results"]}
+    target = "Encounter/" + encounter.replace(":", ".")  # FHIR ids use '.' for ':' (app/fhir.py fid)
+    assert target not in seen({})
+    assert target in seen({"sensitivity": ["HIV"]})
+
+
+def test_notes_search_refused_where_note_text_is_masked():
+    for role, purpose in (("data_scientist", "HRESCH"), ("claims_officer", "HPAYMT")):
+        r = get("/api/v1/notes/search?q=malaria", role=role, purpose=purpose, facility_ids=["F001"])
+        assert r.status_code == 403 and "masked" in " ".join(r.json()["reasons"]), (role, r.text)
+    assert get("/api/v1/notes/search?q=malaria", role="finance_analyst", purpose="HOPERAT").status_code == 403
+
+
+def test_notes_search_validates_input():
+    assert get("/api/v1/notes/search?q=a", purpose="TREAT", **CLIN).status_code == 400
+    assert get("/api/v1/notes/search?q=malaria&type=letters", purpose="TREAT", **CLIN).status_code == 400

@@ -479,6 +479,68 @@ async def kpis(area: str, request: Request):
     return respond({"area": area, "months": data})
 
 
+# Search over clinical notes (phase 3) --------------------------------------------------------------
+NOTE_TYPES = {"discharge_summary": "clinical_inpatient", "admission_note": "clinical_inpatient",
+              "visit_note": "clinical_outpatient", "diagnostic_report": "diagnostics"}
+
+
+@app.get("/api/v1/notes/search", tags=["notes"])
+async def notes_search(request: Request):
+    """Full-text search over discharge summaries, admission and visit notes and report conclusions.
+
+    Authorised as a FHIR DocumentReference search on the notes' domains, so it needs user/DocumentReference.s.
+    Refused where the access level masks free text (coded, masked, de-identified): matching on hidden text would
+    reveal it. Row-level security applies underneath, as for every FHIR read."""
+    ctx = await context(request)
+    q = request.query_params
+    text = (q.get("q") or "").strip()
+    if not 2 <= len(text) <= 200:
+        raise ApiError(400, "invalid", "q (the words to search for) must be 2 to 200 characters.")
+    types = [t for t in (q.get("type") or "").split(",") if t] or list(NOTE_TYPES)
+    if any(t not in NOTE_TYPES for t in types):
+        raise ApiError(400, "invalid", f"type must be one or more of: {', '.join(NOTE_TYPES)}.")
+    try:
+        count = max(1, min(int(q.get("_count", 20)), 100))
+    except ValueError:
+        raise ApiError(400, "invalid", "_count must be a number.") from None
+    patient = unquote_id(_strip_ref(q["patient"], "Patient")) if q.get("patient") else None
+
+    domains = sorted({NOTE_TYPES[t] for t in types})
+    decision = await authorize(request, ctx, kind="fhir", rtype="DocumentReference", domains=domains, action="search",
+                               patient=patient)
+    if "free_text" in set(decision.get("mask_tags") or []):
+        reasons = [f"note text is masked at access level {decision.get('level')}, so it cannot be searched"]
+        await audit(request, ctx, "denied", kind="fhir", rtype="DocumentReference", decision=decision, patient=patient,
+                    reasons=reasons)
+        raise Denied(reasons)
+
+    offset = int(decode_cursor(request, q["_cursor"])[0]) if q.get("_cursor") else 0
+    args: list = [text, types]
+    where = "n.tsv @@ query AND n.note_type = ANY($2::text[])"
+    if patient:
+        args.append(patient)
+        where += " AND n.patient_id = $3"
+    sql = f"""SELECT n.note_id, n.note_type, n.patient_id, n.encounter_id, n.facility_id, n.written_at,
+                     ts_headline('english', n.body, query,
+                                 'MaxFragments=2, MinWords=5, MaxWords=25, StartSel=**, StopSel=**') AS snippet,
+                     round(ts_rank(n.tsv, query)::numeric, 4) AS score
+                FROM search.clinical_note n, websearch_to_tsquery('english', $1) query
+               WHERE {where}
+               ORDER BY score DESC, n.written_at DESC, n.note_id
+               LIMIT {count + 1} OFFSET {offset}"""
+    async with request.app.state.db.governed(decision.get("row_filter"), ctx.subject) as conn:
+        rows = await conn.fetch(sql, *args)
+    more = len(rows) > count
+    results = [{"note": r["note_id"], "type": r["note_type"], "written_at": r["written_at"], "facility": r["facility_id"],
+                "patient": f"Patient/{fhir.fid(r['patient_id'])}",
+                "encounter": f"Encounter/{fhir.fid(r['encounter_id'])}" if r["encounter_id"] else None,
+                "snippet": r["snippet"], "score": r["score"]} for r in rows[:count]]
+    nxt = next_url(request, encode_cursor(request, [offset + count]), "_cursor") if more else None
+    await audit(request, ctx, "success", kind="fhir", rtype="DocumentReference", decision=decision, patient=patient,
+                count=len(results))
+    return respond({"query": text, "types": types, "count": len(results), "results": results, "next": nxt})
+
+
 @app.get("/api/v1/audit", tags=["audit"])
 async def audit_search(request: Request):
     ctx = await context(request)
