@@ -408,7 +408,7 @@ story += [table([["Layer", "Choice", "Licence", "Status"],
                  ["Orchestration", "Apache Airflow 3.3", "Apache-2.0", "Built, tested"],
                  ["Ingestion without CDC", "Apache NiFi 2", "Apache-2.0", "Planned"],
                  ["Document OCR", "Apache Tika 3 with Tesseract 5", "Apache-2.0", "Planned"],
-                 ["Raw lake", "Apache Iceberg (pyiceberg), SeaweedFS object storage", "Apache-2.0", "Built, tested"],
+                 ["Raw lake", "Apache Iceberg (pyiceberg), SeaweedFS 4.52 object storage", "Apache-2.0", "Built, tested"],
                  ["Backups", "Barman Cloud to object storage (CloudNativePG in production)", "GPL-3.0 / Apache-2.0", "Built, restore drill passed"],
                  ["FHIR validation", "HL7 FHIR validator (HAPI 7.0.2)", "Apache-2.0", "Built, tested"],
                  ["Monitoring", "Prometheus, Grafana, postgres and Kafka exporters", "Apache-2.0 / AGPL-3.0", "Built, tested"],
@@ -644,8 +644,9 @@ story += [table([["Requirement", "Control", "Status"],
             "pre-flight refuses dev secrets and plain addresses): one-time codes for every person, no test users or password "
             "grant, Keycloak-only tokens, TLS, database session audit, alert email and the image scan. Left: encrypted "
             "disks and hardening on the real server, and five process items (impact assessment and agreements, access "
-            "review, incident response, staff training), plus the image-scan fix list: 87 critical findings, 76 of them fixed "
-            "by newer releases of the images. `scripts/security-check.sh` checks the automatable controls; "
+            "review, incident response, staff training). Image upgrades cut the scan's critical findings from 87 to 27; the "
+            "16 fixable ones left wait on newer releases or are accepted, each with a reason and a date. "
+            "`scripts/security-check.sh` checks the automatable controls; "
             "`--realdata --live` checks a server.")]
 
 # 11 AI and ML
@@ -842,7 +843,8 @@ story += [table([["Suite", "Tests", "Covers", "Result"],
                  ["Security check", "36", "30 checks of the repository, compose files, real-data configuration, realm, disks and settings; 6 live probes of every entry point (`--realdata --live` probes the HTTPS ones)", "0 FAIL on the laptop"],
                  ["Real-data realm hardening", "5", "On a copy of the realm: one-time code demanded after the right password; test users deleted and never re-created; password grant refused; service client still works; a second run changes nothing", "All pass"],
                  ["TLS", "5", "Gateway and Keycloak over TLS, certificate verified against the CA; untrusted certificate and TLS 1.1 refused; HSTS; warehouse connections from the API use TLS", "All pass"],
-                 ["Image scan (Trivy)", "28 images", "87 critical (76 with a fix) and 2,400 high, nearly all in other projects' base images; fix list in the security checklist", "Findings open"],
+                 ["Image scan (Trivy)", "28 images", "After the upgrades: 27 critical (from 87) and 1,455 high (from 2,400); every fixable critical left has a reason and a date in the checklist", "Findings open, each explained"],
+                 ["Regression after the upgrades", "11 suites", "Policy, data, ML and OMOP, API, FHIR validation, restore drill from the upgraded object storage, gateway, exchange, Superset charts, alert rules and Grafana, Airflow jobs", "All pass"],
                  ["pgAudit and alert email", "2", "A read through the notebook login is in the audit log with login, application and table; a test alert arrives by email", "All pass"],
                  ["ML zone data tests", "16", "No identifier columns; no refused or restricted patient; keys, labels and features in range", "All pass"],
                  ["OMOP data tests", "37", "Keys and links between OMOP tables; no refused, restricted or labelled patient; no identifiers, free text or sensitive codes; dates shifted, the same shift within a patient", "All pass"],

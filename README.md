@@ -199,6 +199,7 @@ docker compose --profile core --profile tools run --rm restore-drill    # rebuil
 docker compose --profile core --profile tools run --rm fhir-validate    # FHIR R4 conformance of API output
 docker compose --profile core --profile identity --profile exchange run --rm exchange-load # refresh the exchange server now (Airflow: hourly)
 docker compose --profile identity run --rm keycloak-sync                # add new realm settings to a running Keycloak
+docker compose exec superset python /app/pythonpath/check_charts.py     # run every Superset chart's query
 scripts/load-omop-vocab.sh /path/to/athena                              # load OMOP vocabularies, then dbt build --selector ml
 docker exec hdw-archiver-1 python verify.py                             # what the raw archive holds
 docker exec hdw-airflow-1 airflow dags trigger hdw_warehouse_build      # run the pipeline now (it also runs every 15 minutes)
@@ -266,7 +267,7 @@ Security build, 17 Nov 2026 (go/no-go items):
 - **TLS:** proxy tested with the certificate verified against the local CA, TLS 1.1 refused, HSTS set. The warehouse accepts TLS in every mode, and the API's connections use it.
 - **pgAudit** (migration 021): direct database sessions audited per login, values never logged.
 - **Alert routing:** Alertmanager emails every alert; tested end to end into Mailpit, the laptop mail catcher (http://localhost:8025).
-- **Image scan:** `scripts/scan-images.sh` (Trivy), results in [docs/image-scan.md](docs/image-scan.md).
+- **Image scan and upgrades:** `scripts/scan-images.sh` (Trivy), results in [docs/image-scan.md](docs/image-scan.md). Upgrades (Grafana 12.4.14, Prometheus 3.15.1, SeaweedFS 4.52, kafka-exporter 1.11.0, security updates in the images built here) cut critical findings from 87 to 27; each fixable one left has a reason and a date in the checklist. Every test suite passed again afterwards, and with MLflow down the prediction endpoint now answers 503 in about 2 seconds instead of hanging.
 - `scripts/security-check.sh`: 0 FAIL on the laptop.
 
 Not built in the pilot (planned after it): NiFi for sources without change-data-capture, OpenBao, OpenSearch, Kubernetes manifests and failover, and the bulk export endpoint.
