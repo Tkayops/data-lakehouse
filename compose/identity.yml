@@ -67,6 +67,7 @@ services:
       # Resolved by the ${...} placeholders in hdw-realm.json during --import-realm.
       SUPERSET_OAUTH_CLIENT_SECRET: ${SUPERSET_OAUTH_CLIENT_SECRET:-superset-oidc-dev-only}
       JUPYTERHUB_OAUTH_CLIENT_SECRET: ${JUPYTERHUB_OAUTH_CLIENT_SECRET:-jupyterhub-oidc-dev-only}
+      HDW_EXCHANGE_CLIENT_SECRET: ${HDW_EXCHANGE_CLIENT_SECRET:-exchange-client-dev-only}
     volumes:
       - ../identity/keycloak/hdw-realm.json:/opt/keycloak/data/import/hdw-realm.json:ro
     ports:
@@ -89,6 +90,30 @@ services:
       retries: 10
       start_period: 120s
     networks: [hdw, hdw-ml]   # hdw-ml: JupyterHub calls the token and userinfo endpoints
+
+  keycloak-sync:
+    # Adds to a running Keycloak whatever hdw-realm.json has that it lacks (the realm file is imported only once).
+    # Runs after Keycloak on every `up` of this profile and exits; it never changes or deletes what exists.
+    build: ../api
+    profiles: [identity]
+    command: ["python", "/sync/sync_realm.py"]
+    env_file:
+      - path: ../identity/keycloak/dev-users.env
+        required: false
+    environment:
+      KEYCLOAK_URL: http://keycloak:8080
+      KEYCLOAK_ADMIN_USER: ${KEYCLOAK_ADMIN_USER:-admin}
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?}
+      SUPERSET_OAUTH_CLIENT_SECRET: ${SUPERSET_OAUTH_CLIENT_SECRET:-superset-oidc-dev-only}
+      JUPYTERHUB_OAUTH_CLIENT_SECRET: ${JUPYTERHUB_OAUTH_CLIENT_SECRET:-jupyterhub-oidc-dev-only}
+      HDW_EXCHANGE_CLIENT_SECRET: ${HDW_EXCHANGE_CLIENT_SECRET:-exchange-client-dev-only}
+    volumes:
+      - ../identity/keycloak/hdw-realm.json:/sync/hdw-realm.json:ro
+      - ../identity/keycloak/sync_realm.py:/sync/sync_realm.py:ro
+    depends_on:
+      keycloak: { condition: service_healthy }
+    restart: "no"
+    networks: [hdw]
 
   apisix:
     image: apache/apisix:3.19.0-debian

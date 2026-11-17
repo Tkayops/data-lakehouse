@@ -31,11 +31,19 @@ c.ConfigurableHTTPProxy.pid_file = f"{STATE}/jupyterhub-proxy.pid"
 c.LocalAuthenticator.add_user_cmd = ["useradd", "--create-home", "--shell", "/bin/bash"]
 
 if MODE == "oidc":
-    from oauthenticator.generic import LocalGenericOAuthenticator
+    from oauthenticator.generic import GenericOAuthenticator, LocalGenericOAuthenticator
+
+    class KeycloakLocalAuthenticator(LocalGenericOAuthenticator):
+        """Creates a Unix account for each user at first sign-in, but decides access from the Keycloak roles.
+        LocalAuthenticator's own check reads allowed_groups as Unix groups, which do not exist before that first
+        sign-in, so every login failed (found by the end-to-end test, 17 Nov 2026)."""
+
+        async def check_allowed(self, username, auth_model=None):
+            return await GenericOAuthenticator.check_allowed(self, username, auth_model)
 
     browser = os.environ.get("HDW_KEYCLOAK_PUBLIC_URL", "http://localhost:8080").rstrip("/")
     oidc = "/realms/hdw/protocol/openid-connect"
-    c.JupyterHub.authenticator_class = LocalGenericOAuthenticator
+    c.JupyterHub.authenticator_class = KeycloakLocalAuthenticator
     a = c.LocalGenericOAuthenticator
     a.client_id = "jupyterhub"
     a.client_secret = os.environ["JUPYTERHUB_OAUTH_CLIENT_SECRET"]
@@ -71,6 +79,9 @@ c.Spawner.http_timeout = 60
 c.Spawner.environment = {
     "HDW_ML_DSN": os.environ["HDW_ML_DSN"],
     "MLFLOW_TRACKING_URI": "http://mlflow:5000",
+    # One MLflow login for notebooks: reads everything, creates and runs its own experiments; cannot approve models.
+    "MLFLOW_TRACKING_USERNAME": "scientist",
+    "MLFLOW_TRACKING_PASSWORD": os.environ["MLFLOW_SCIENTIST_PASSWORD"],
     "PYTHONPATH": "/srv/ml/lib",
     "MLFLOW_DISABLE_TELEMETRY": "true",
     "DO_NOT_TRACK": "true",

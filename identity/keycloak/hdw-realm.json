@@ -744,6 +744,37 @@
           }
         }
       ]
+    },
+    {
+      "clientId": "hdw-exchange-hie1",
+      "name": "FHIR exchange loader for ORG-HIE1",
+      "description": "Confidential service client (phase 3). exchange/load.py signs in with it to read the Data API as the partner ORG-HIE1; its service account carries the partner role and org_id.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "bearerOnly": false,
+      "consentRequired": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${HDW_EXCHANGE_CLIENT_SECRET}",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "fullScopeAllowed": true,
+      "redirectUris": [],
+      "webOrigins": [],
+      "attributes": {
+        "oauth2.device.authorization.grant.enabled": "false",
+        "oidc.ciba.grant.enabled": "false",
+        "access.token.lifespan": "900"
+      },
+      "defaultClientScopes": [
+        "basic",
+        "roles",
+        "hdw-api-claims",
+        "user/*.rs"
+      ],
+      "optionalClientScopes": []
     }
   ],
   "users": [
@@ -999,6 +1030,22 @@
         "data_engineer"
       ],
       "requiredActions": []
+    },
+    {
+      "username": "service-account-hdw-exchange-hie1",
+      "enabled": true,
+      "serviceAccountClientId": "hdw-exchange-hie1",
+      "attributes": {
+        "org_id": [
+          "ORG-HIE1"
+        ],
+        "clearance": [
+          "N"
+        ]
+      },
+      "realmRoles": [
+        "partner"
+      ]
     }
   ],
   "components": {
