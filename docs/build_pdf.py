@@ -328,7 +328,7 @@ story += [P("The data lakehouse brings the hospital's domains together in two ti
             "notebook workbench, a model registry and the first model. The data map from the planning whiteboard is built: itemised "
             "costs, insurance benefits, investigations, procedures and theatre, pharmacy, and hospital operations. Phase 3 is "
             "built too: a FHIR exchange server for partners, the OMOP research model and search over clinical notes. 118 policy "
-            "tests, 372 data tests and 37 API tests pass.", "lead")]
+            "tests, 372 data tests and 39 API tests pass.", "lead")]
 story += bullets([
     "**What it does:** pulls data from existing systems through change-data-capture (and, planned, OCR for scanned paper), checks it, publishes it in one transaction, "
     "and serves it through a FHIR R4 API and dashboards. Access follows roles, purpose of use, patient consent and sensitivity labels.",
@@ -415,7 +415,7 @@ story += [table([["Layer", "Choice", "Licence", "Status"],
                  ["Notebooks", "JupyterHub 5.4 (one container, Keycloak sign-in)", "BSD-3", "Built, tested (dev and Keycloak sign-in)"],
                  ["Experiments and model registry", "MLflow 3.17", "Apache-2.0", "Built, tested"],
                  ["ML libraries", "scikit-learn 1.9, pandas 3.1; models saved with skops", "BSD-3 / MIT", "Built, tested"],
-                 ["Drift monitoring", "Evidently", "Apache-2.0", "Pilot week 3"],
+                 ["Drift monitoring", "Evidently 0.7.23 (own image, pandas 2.3)", "Apache-2.0", "Built, tested"],
                  ["Scale-out ML", "Apache Spark, Feast, KServe", "Apache-2.0", "After the pilot"],
                  ["Secrets, audit search", "OpenBao; OpenSearch", "MPL-2.0 / Apache-2.0", "After the pilot"]],
                 [0.22, 0.4, 0.18, 0.2], bold_first=True)]
@@ -676,6 +676,19 @@ story += [table([["Item", "Result (version 3, synthetic data)"],
                 [0.18, 0.82], bold_first=True)]
 story += [P("Readmissions in the synthetic data are close to random, so chance-level accuracy is the expected result. It shows "
             "the pipeline, evaluation and model card work; real performance can only be measured on real data.")]
+story += H2("Readmission risk for care")
+story += [P("`POST /fhir/Encounter/{id}/$readmission-risk` scores a finished stay with the approved model and returns a FHIR "
+            "RiskAssessment: the probability, high or low against the follow-up threshold, and the model version. The result "
+            "is stored with the exact features used and can be read back as `GET /fhir/RiskAssessment`. Policy treats it as "
+            "a read of that patient's record, and it is allowed only for care (TREAT or ETREAT). The features come from a "
+            "view that shares its SQL with training and runs under the caller's row-level security; on the 908 training "
+            "stays both give identical features. With no approved model the endpoint refuses; a dev-only setting lets it "
+            "use the unapproved candidate, and every such result says it is not for care decisions.")]
+story += H2("Drift and accuracy monitoring")
+story += [P("An Evidently job compares the last 6 months of discharges with the model's training stays (drift of every "
+            "feature and of the score) and with its test stays (accuracy overall and by age band, sex and facility, with "
+            "small groups hidden). It logs both reports, a subgroup table and an alert flag to MLflow. First run on the "
+            "synthetic data: 5 of 24 columns drifted, AUROC 0.43 against 0.42 at training, no alert.")]
 story += H2("Model approval")
 story += [P("Training registers each version as `candidate` with approval status pending. A version is used only after a named "
             "person makes it `champion` with `approve.py`, which records who, when and why. It refuses versions that are not "
@@ -689,8 +702,8 @@ story += [table([["Need", "In the pilot", "After the pilot"],
                  ["Experiments and model registry", "MLflow (built)", "Same, behind Keycloak"],
                  ["Features", "dbt point-in-time feature tables (built)", "Feast, with online features from Valkey"],
                  ["Feature engineering", "pandas on the test server (built)", "Apache Spark"],
-                 ["Model serving", "Policy-checked prediction endpoint in the Data API; results as FHIR RiskAssessment (week 3)", "KServe behind APISIX and OPA"],
-                 ["Monitoring", "Evidently: drift and accuracy by patient subgroup (week 3)", "Same, scheduled"]], [0.24, 0.43, 0.33], bold_first=True)]
+                 ["Model serving", "Policy-checked prediction endpoint in the Data API; results stored as FHIR RiskAssessment (built)", "KServe behind APISIX and OPA"],
+                 ["Monitoring", "Evidently: drift and accuracy by patient subgroup (built, on demand)", "Same, scheduled"]], [0.24, 0.43, 0.33], bold_first=True)]
 story += bullets(["**Inpatient:** 30-day readmission risk at discharge (first model, built)", "**Claims:** denial risk before submission (second model)",
                   "**Outpatient:** no-show prediction · **Finance:** cash-flow forecast · **Procurement:** stock-out prediction"])
 
@@ -807,7 +820,7 @@ story += [table([["Suite", "Tests", "Covers", "Result"],
                  ["dbt data tests", "319", "Keys, foreign keys across domains, allowed values, code sets, mart grain; every itemised invoice adds up to its total", "All pass"],
                  ["Whiteboard data, end to end", "5", "Labelled HIV tests and antiretrovirals hidden without the label and shown with it; finance sees charges but not lab rows; claims officers see approvers, finance analysts do not; operations closed to claims officers", "All pass"],
                  ["API unit tests", "10", "Masking, FHIR mapping, de-identification, date search, fail-closed context, which tokens each mode accepts", "All pass"],
-                 ["API integration tests", "27", "All roles end to end, consent and break-glass audit, paging, injection, catalogue, database fail-closed, every new FHIR type, HIV labels on tests and medicines, KPI areas, notes search", "All pass"],
+                 ["API integration tests", "29", "All roles end to end, consent and break-glass audit, paging, injection, catalogue, database fail-closed, every new FHIR type, HIV labels on tests and medicines, KPI areas, notes search", "All pass"],
                  ["Pipeline change test", "3", "Insert, update and delete in the source reach the lakehouse", "All pass"],
                  ["Publish safety test", "1", "One bad row blocks the whole publish; the next clean run publishes", "Pass"],
                  ["Gateway test", "4", "Keycloak token accepted; no token and forged token rejected; public metadata", "All pass"],
@@ -878,9 +891,10 @@ story += [table([["When", "Stream A: phase 1, platform and data", "Stream B: pha
                 [0.17, 0.43, 0.4], bold_first=True)]
 story += [P("**Status, 7 November 2026:** every Stream A item is built and tested on the laptop except connecting a real "
             "source (waiting for access) and the security checklist. Stream B weeks 1 and 2 are built and tested on synthetic "
-            "data: ML schema, JupyterHub, MLflow, readmission model with accuracy by group and a model card. Next in Stream B: "
-            "the prediction endpoint, FHIR RiskAssessment and the Evidently drift report; then retraining on real data. "
-            "**17 November 2026:** hardening: Keycloak kept in step with the realm file, JupyterHub sign-in through "
+            "data: ML schema, JupyterHub, MLflow, readmission model with accuracy by group and a model card. Then in Stream B "
+            "(built 17 November): the prediction endpoint, FHIR RiskAssessment and the Evidently drift report; next, retraining on real data. "
+            "**17 November 2026:** Stream B week 3 is built: the policy-checked prediction endpoint with results stored as FHIR "
+            "RiskAssessment, and the Evidently drift and accuracy report. Also hardening: Keycloak kept in step with the realm file, JupyterHub sign-in through "
             "Keycloak tested, MLflow sign-in with separate trainer and approver, the exchange loader on its own Keycloak "
             "client, OMOP vocabulary loading, and FHIR `_content` search over notes. "
             "**16 November 2026:** phase 3 is built (FHIR exchange server, OMOP research model, notes search), with four more "
