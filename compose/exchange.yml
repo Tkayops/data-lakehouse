@@ -1,5 +1,7 @@
-# Exchange profile (phase 3): a HAPI FHIR server holding the records a partner may receive, for health information
-# exchange. Loaded by exchange-load, which reads the Data API as the partner, so only what policy, consent and
+# Exchange profile (phase 3): a HAPI FHIR server holding the records each partner may receive, for health information
+# exchange. One partition per partner (exchange/partners.json), named by its org_id: /fhir/<ORG-ID>/...
+# Database partition mode: ids are unique per partition, so shared resources (a Medication) can be in every
+# partner's partition. Set when the database is created; the data is a reloadable copy (exchange-load). Loaded by exchange-load, which reads the Data API as the partner, so only what policy, consent and
 # row-level security let that partner see is ever copied here. Partners read it through APISIX at
 # /exchange/fhir (Keycloak token, GET only). Data in its own database on meta-db.
 #
@@ -22,7 +24,12 @@ services:
                            "enforce_referential_integrity_on_write": false,
                            "enforce_referential_integrity_on_delete": false,
                            "allow_external_references": true, "cr_enabled": false, "mdm_enabled": false,
-                           "default_page_size": 50, "max_page_size": 200}}}
+                           "default_page_size": 50, "max_page_size": 200,
+                           "expunge_enabled": true, "allow_multiple_delete": true,
+                           "partitioning": {"request_tenant_partitioning_mode": true,
+                                            "database_partition_mode_enabled": true,
+                                            "allow_references_across_partitions": false,
+                                            "partitioning_include_in_search_hashes": false}}}}
     # No published port: HAPI has no sign-in of its own, so the only way in from outside Docker is the gateway
     # (Keycloak token with the partner role, GET only). The loader writes over the internal network.
     depends_on:
@@ -39,9 +46,10 @@ services:
     environment:
       API_URL: http://api:8000
       EXCHANGE_URL: http://fhir-exchange:8080/fhir
-      EXCHANGE_PARTNER_ORG: ${HDW_EXCHANGE_PARTNER_ORG:-ORG-HIE1}
-      # The partner's Keycloak service client (identity profile); see exchange/load.py.
-      EXCHANGE_CLIENT_SECRET: ${HDW_EXCHANGE_CLIENT_SECRET:-}
+    # Every partner in exchange/partners.json, each signing in with its own Keycloak service client.
+    env_file:
+      - path: ../exchange/partners.env
+        required: false
     volumes: ["../exchange:/exchange:ro"]
     restart: "no"
     networks: [hdw]

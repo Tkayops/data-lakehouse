@@ -143,7 +143,21 @@ def harden(kc: httpx.Client, base: str):
                 "password grant off" if k == "directAccessGrantsEnabled" else f"{k} + https://{host}" for k in change))
 
 
+def remove_client(client_id: str):
+    """Offboarding (scripts/remove-exchange-partner.sh): deletes one client; its service account goes with it."""
+    realm = os.environ.get("REALM_NAME") or json.load(open(REALM_FILE))["realm"]
+    kc = admin_client()
+    found = kc.get(f"/{realm}/clients", params={"clientId": client_id}).json()
+    if not found:
+        print(f"keycloak-sync: no client {client_id} in realm {realm}")
+        return
+    ok(kc.delete(f"/{realm}/clients/{found[0]['id']}"), f"delete client {client_id}")
+    print(f"keycloak-sync: deleted client {client_id} and its service account from realm {realm}")
+
+
 def main():
+    if sys.argv[1:2] == ["--remove-client"]:
+        return remove_client(sys.argv[2])
     realm_doc = json.load(open(REALM_FILE))
     realm = os.environ.get("REALM_NAME") or realm_doc["realm"]
     kc = admin_client()

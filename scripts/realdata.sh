@@ -26,6 +26,10 @@ need HDW_ALERT_EMAIL_FROM
 need HDW_ALERT_EMAIL_TO
 value_has HDW_ALERT_SMTP "mailpit" && problems="$problems\n  - HDW_ALERT_SMTP points at the laptop mail catcher"
 value_has HDW_PREDICTION_ALLOW_CANDIDATE "=true" && problems="$problems\n  - HDW_PREDICTION_ALLOW_CANDIDATE=true would let an unapproved model score"
+# Every exchange partner needs its own client secret (exchange/partners.env).
+for var in $(python3 -c "import json,re; [print('HDW_EXCHANGE_SECRET_'+re.sub(r'[^A-Z0-9]','_',p['org_id'])) for p in json.load(open('exchange/partners.json'))]"); do
+  grep -q "^$var=." exchange/partners.env 2>/dev/null || problems="$problems\n  - $var is not set in exchange/partners.env (scripts/add-exchange-partner.sh --sync-secrets)"
+done
 [ -f certs/server/server.crt ] && [ -f certs/server/server.key ] || problems="$problems\n  - no certs/server/server.crt and server.key (scripts/make-certs.sh, or the server's own certificate)"
 
 if [ -n "$problems" ]; then

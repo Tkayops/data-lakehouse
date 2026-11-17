@@ -15,6 +15,10 @@ services:
       additional_contexts:
         monitoring: ../ml/monitoring   # the drift job's requirements.txt
     image: hdw/airflow:3.3.2-dbt
+    env_file:
+      # Exchange partners' client secrets, for the hourly exchange refresh (exchange/load.py).
+      - path: ../exchange/partners.env
+        required: false
     profiles: [orchestration]
     restart: unless-stopped
     command:
@@ -55,8 +59,6 @@ services:
       # --- read by exchange/load.py (DAG hdw_exchange_refresh): the Data API, the exchange server, the partner ---
       API_URL: http://api:8000
       EXCHANGE_URL: http://fhir-exchange:8080/fhir
-      EXCHANGE_PARTNER_ORG: ${HDW_EXCHANGE_PARTNER_ORG:-ORG-HIE1}
-      EXCHANGE_CLIENT_SECRET: ${HDW_EXCHANGE_CLIENT_SECRET:-}
       # --- read by ml/monitoring/drift.py (DAG hdw_ml_drift_weekly): the ML zone (read-only) and MLflow as `monitor` ---
       HDW_ML_DSN: postgresql://hdw_ml:${HDW_ML_PASSWORD:-}@warehouse:5432/hdw
       MLFLOW_MONITOR_PASSWORD: ${MLFLOW_MONITOR_PASSWORD:-}

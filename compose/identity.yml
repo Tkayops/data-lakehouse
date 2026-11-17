@@ -47,6 +47,9 @@ services:
     env_file:
       - path: ../identity/keycloak/dev-users.env
         required: false
+      # Exchange partners' client secrets (scripts/add-exchange-partner.sh), for their ${...} placeholders.
+      - path: ../exchange/partners.env
+        required: false
     environment:
       KC_DB: postgres
       KC_DB_URL_HOST: meta-db
@@ -67,7 +70,6 @@ services:
       # Resolved by the ${...} placeholders in hdw-realm.json during --import-realm.
       SUPERSET_OAUTH_CLIENT_SECRET: ${SUPERSET_OAUTH_CLIENT_SECRET:-superset-oidc-dev-only}
       JUPYTERHUB_OAUTH_CLIENT_SECRET: ${JUPYTERHUB_OAUTH_CLIENT_SECRET:-jupyterhub-oidc-dev-only}
-      HDW_EXCHANGE_CLIENT_SECRET: ${HDW_EXCHANGE_CLIENT_SECRET:-exchange-client-dev-only}
     volumes:
       - ../identity/keycloak/hdw-realm.json:/opt/keycloak/data/import/hdw-realm.json:ro
     ports:
@@ -100,13 +102,15 @@ services:
     env_file:
       - path: ../identity/keycloak/dev-users.env
         required: false
+      # Exchange partners' client secrets (scripts/add-exchange-partner.sh), for their ${...} placeholders.
+      - path: ../exchange/partners.env
+        required: false
     environment:
       KEYCLOAK_URL: http://keycloak:8080
       KEYCLOAK_ADMIN_USER: ${KEYCLOAK_ADMIN_USER:-admin}
       KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?}
       SUPERSET_OAUTH_CLIENT_SECRET: ${SUPERSET_OAUTH_CLIENT_SECRET:-superset-oidc-dev-only}
       JUPYTERHUB_OAUTH_CLIENT_SECRET: ${JUPYTERHUB_OAUTH_CLIENT_SECRET:-jupyterhub-oidc-dev-only}
-      HDW_EXCHANGE_CLIENT_SECRET: ${HDW_EXCHANGE_CLIENT_SECRET:-exchange-client-dev-only}
     volumes:
       - ../identity/keycloak/hdw-realm.json:/sync/hdw-realm.json:ro
       - ../identity/keycloak/sync_realm.py:/sync/sync_realm.py:ro

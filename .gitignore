@@ -15,3 +15,6 @@ __pycache__/
 
 # TLS keys and certificates (scripts/make-certs.sh)
 certs/
+
+# Exchange partners' client secrets (scripts/add-exchange-partner.sh)
+exchange/partners.env

@@ -38,7 +38,6 @@ AIRFLOW_API_SECRET_KEY=$(gen)
 AIRFLOW_JWT_SECRET=$(gen)
 MLFLOW_DB_PASSWORD=$(gen)
 HAPI_DB_PASSWORD=$(gen)
-HDW_EXCHANGE_CLIENT_SECRET=$(gen)
 MLFLOW_ADMIN_PASSWORD=$(gen)
 MLFLOW_TRAINER_PASSWORD=$(gen)
 MLFLOW_APPROVER_PASSWORD=$(gen)
@@ -79,3 +78,6 @@ if [ ! -f "$DEV_USERS" ]; then
   } > "$DEV_USERS"
   echo "wrote $DEV_USERS"
 fi
+
+# Exchange partners: a client secret for each partner in exchange/partners.json (exchange/partners.env).
+sh scripts/add-exchange-partner.sh --sync-secrets

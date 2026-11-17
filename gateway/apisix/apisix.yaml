@@ -124,8 +124,10 @@ routes:
 
   # Phase 3: partners read the exchange server here. Keycloak token (hdw-authenticated), GET only, and the token
   # must carry the realm role `partner`: the exchange server holds identified records, so other staff roles, who
-  # read through the Data API under their own policy, are refused. serverless-post-function runs after
-  # openid-connect has verified the token, so reading its claims here is safe.
+  # read through the Data API under their own policy, are refused. Each partner has its own partition, named by its
+  # org_id (exchange/partners.json), and every request goes to the partition of the org_id in the caller's token, so a
+  # partner never reaches another's records. serverless-post-function runs after openid-connect has verified the
+  # token, so reading its claims here is safe.
   - id: fhir-exchange
     name: fhir-exchange
     uris:
@@ -135,24 +137,38 @@ routes:
     upstream_id: fhir-exchange
     plugin_config_id: hdw-authenticated
     plugins:
-      proxy-rewrite:
-        regex_uri: ["^/exchange/fhir(.*)", "/fhir$1"]
       serverless-post-function:
         phase: access
         functions:
           - |
             return function(conf, ctx)
               local core = require("apisix.core")
+              local deny = function(msg) return 403, {error = "forbidden", message = msg} end
               local auth = core.request.header(ctx, "Authorization") or ""
               local payload = auth:match("^Bearer%s+[^.]+%.([^.]+)%.")
-              if payload then
-                payload = payload:gsub("-", "+"):gsub("_", "/")
-                if #payload % 4 > 0 then payload = payload .. string.rep("=", 4 - #payload % 4) end
-                local claims = core.json.decode(ngx.decode_base64(payload) or "") or {}
-                for _, role in ipairs((claims.realm_access or {}).roles or {}) do
-                  if role == "partner" then return end
-                end
+              if not payload then return deny("A partner token is required.") end
+              payload = payload:gsub("-", "+"):gsub("_", "/")
+              if #payload % 4 > 0 then payload = payload .. string.rep("=", 4 - #payload % 4) end
+              local claims = core.json.decode(ngx.decode_base64(payload) or "") or {}
+              local partner = false
+              for _, role in ipairs((claims.realm_access or {}).roles or {}) do
+                if role == "partner" then partner = true end
               end
-              return 403, {error = "forbidden", message = "Only partner organisations may read the exchange server."}
+              if not partner then return deny("Only partner organisations may read the exchange server.") end
+              local org = claims.org_id
+              if type(org) ~= "string" or not org:match("^ORG%-[A-Z0-9%-]+$") then
+                return deny("The partner token carries no organisation.")
+              end
+              -- Paging links already name the partition: accept the caller's own, refuse any other.
+              local rest = ctx.var.uri:sub(#"/exchange/fhir" + 1)
+              local first = rest:match("^/([^/]+)")
+              if first == org then
+                rest = rest:sub(#org + 2)
+              elseif first and (first:match("^ORG%-") or first == "DEFAULT") then
+                return deny("That partition belongs to another organisation.")
+              end
+              local target = "/fhir/" .. org .. rest
+              if ctx.var.args and ctx.var.args ~= "" then target = target .. "?" .. ctx.var.args end
+              ctx.var.upstream_uri = target
             end
 #END

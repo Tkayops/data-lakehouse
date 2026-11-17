@@ -755,7 +755,7 @@
       "bearerOnly": false,
       "consentRequired": false,
       "clientAuthenticatorType": "client-secret",
-      "secret": "${HDW_EXCHANGE_CLIENT_SECRET}",
+      "secret": "${HDW_EXCHANGE_SECRET_ORG_HIE1}",
       "standardFlowEnabled": false,
       "implicitFlowEnabled": false,
       "directAccessGrantsEnabled": false,
