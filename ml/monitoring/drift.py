@@ -26,7 +26,7 @@ import pandas as pd
 from mlflow import MlflowClient
 from sklearn.metrics import roc_auc_score
 
-sys.path.insert(0, "/srv/ml/lib")
+sys.path.insert(0, os.environ.get("HDW_ML_LIB", "/srv/ml/lib"))
 from hdw_ml import read_sql  # noqa: E402
 
 PRODUCTION, CANDIDATES, EXPERIMENT = "readmission_30d_production", "readmission_30d", "readmission-30d-monitoring"
@@ -168,6 +168,8 @@ def main():
           f"{len(labelled)} with known outcome; {count} drifted columns ({share:.0%}); AUROC "
           f"{current_auroc:.3f} (training test {reference_auroc:.3f}); "
           + (f"ALERT: {'; '.join(alerts)}" if alerts else "no alert") + f"; MLflow run {r.info.run_id}")
+    if alerts and os.environ.get("DRIFT_FAIL_ON_ALERT") == "1":
+        sys.exit(3)  # the scheduled run fails, so the alert shows in Airflow
 
 
 if __name__ == "__main__":

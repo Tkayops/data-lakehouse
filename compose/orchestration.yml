@@ -12,6 +12,8 @@ services:
   airflow:
     build:
       context: ../orchestration/airflow
+      additional_contexts:
+        monitoring: ../ml/monitoring   # the drift job's requirements.txt
     image: hdw/airflow:3.3.2-dbt
     profiles: [orchestration]
     restart: unless-stopped
@@ -55,6 +57,9 @@ services:
       EXCHANGE_URL: http://fhir-exchange:8080/fhir
       EXCHANGE_PARTNER_ORG: ${HDW_EXCHANGE_PARTNER_ORG:-ORG-HIE1}
       EXCHANGE_CLIENT_SECRET: ${HDW_EXCHANGE_CLIENT_SECRET:-}
+      # --- read by ml/monitoring/drift.py (DAG hdw_ml_drift_weekly): the ML zone (read-only) and MLflow as `monitor` ---
+      HDW_ML_DSN: postgresql://hdw_ml:${HDW_ML_PASSWORD:-}@warehouse:5432/hdw
+      MLFLOW_MONITOR_PASSWORD: ${MLFLOW_MONITOR_PASSWORD:-}
       # --- read by pipeline/dbt/profiles.yml ---
       DBT_HOST: warehouse
       DBT_PORT: "5432"
@@ -70,6 +75,8 @@ services:
       - ../orchestration/airflow/dags:/opt/airflow/dags:ro
       - ../pipeline/dbt:/opt/hdw/dbt:ro
       - ../exchange:/opt/hdw/exchange:ro
+      - ../ml/monitoring:/opt/hdw/ml/monitoring:ro
+      - ../ml/lib:/opt/hdw/ml/lib:ro
       - airflow-logs:/opt/airflow/logs
     ports:
       - "${HDW_BIND_ADDR:-127.0.0.1}:8082:8080"
