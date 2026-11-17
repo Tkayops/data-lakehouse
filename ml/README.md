@@ -71,12 +71,42 @@ MLflow has sign-in (basic auth; passwords in `.env`), and the separation is enfo
 | `trainer` | the training job (`ml-train`) | edit experiment `readmission-30d` and model `readmission_30d` |
 | `approver` | the person approving (`ml-approve`) | change `readmission_30d_production`; tag `readmission_30d` versions |
 | `scientist` | notebooks | read everything; create and run their own experiments |
+| `api` | the Data API | read the approved model to score stays |
+| `monitor` | the drift job (`ml-drift`) | read models; write experiment `readmission-30d-monitoring` |
 | `admin` | administration | everything |
 
 MLflow's permissions are per model, and editing a model covers both new versions and aliases, so the trainer's model
 and the approved model are separate. Checked: the trainer cannot set `champion`, add a version to, or edit
 `readmission_30d_production`; anonymous requests are refused. Before production: MLflow behind Keycloak instead of
 its own passwords, and one MLflow login per person.
+
+## Readmission risk for care (week 3)
+
+The Data API scores a finished stay with the approved model: `POST /fhir/Encounter/{id}/$readmission-risk` returns a
+FHIR RiskAssessment (probability, high or low against the follow-up threshold, model version) and stores it in
+`serving.risk_assessment` with the exact features used. It is a read of that patient's record for policy (consent,
+labels, facility) and is allowed only for care (purpose TREAT or ETREAT). The API signs in to MLflow as `api`
+(read only) and uses the `champion` of `readmission_30d_production`; with none approved it refuses (503). For
+testing on a laptop, `HDW_PREDICTION_ALLOW_CANDIDATE=true` lets it use the newest `candidate`, and each result then
+says it is not for care decisions.
+
+The features come from `serving.readmission_features_live`, the same SQL as `ml.readmission_features`
+(`pipeline/dbt/macros/readmission.sql`) run under the caller's row-level security. On the 908 training stays both
+give identical features. Stays the ML zone leaves out (research refused, restricted) can be scored for care.
+
+## Drift and accuracy monitoring (week 3)
+
+```bash
+docker compose --profile core --profile ml --profile ml-jobs run --rm ml-drift
+```
+
+`monitoring/drift.py` takes the approved model (or, until one exists, the newest candidate) and compares the last 6
+months of discharges with the stays it was trained on: Evidently checks every feature and the score for drift, and
+accuracy is compared with the model's test stays, overall and by age band, sex and facility (groups under 5 hidden;
+AUROC and sensitivity only with 10 readmissions and 10 non-readmissions). It logs to the MLflow experiment
+`readmission-30d-monitoring` as `monitor`: both Evidently reports (HTML), `accuracy_by_group.csv`, `summary.json`,
+and the tag `alert=true` when 30% or more of the columns drift or AUROC falls 0.10 below the model's test AUROC. It
+runs in its own image (`monitoring/Dockerfile`) because Evidently 0.7.23 does not support pandas 3.
 
 ## Known limits (pilot)
 

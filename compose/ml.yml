@@ -55,12 +55,15 @@ services:
     image: hdw/mlflow:3.17.2
     profiles: [ml]
     entrypoint: ["python", "/usr/local/lib/hdw/bootstrap_users.py"]
+    volumes: ["../ml/mlflow/bootstrap_users.py:/usr/local/lib/hdw/bootstrap_users.py:ro"]
     environment:
       MLFLOW_URL: http://mlflow:5000
       MLFLOW_AUTH_ADMIN_PASSWORD: ${MLFLOW_ADMIN_PASSWORD:?}
       MLFLOW_TRAINER_PASSWORD: ${MLFLOW_TRAINER_PASSWORD:?}
       MLFLOW_APPROVER_PASSWORD: ${MLFLOW_APPROVER_PASSWORD:?}
       MLFLOW_SCIENTIST_PASSWORD: ${MLFLOW_SCIENTIST_PASSWORD:?}
+      MLFLOW_API_PASSWORD: ${MLFLOW_API_PASSWORD:?}
+      MLFLOW_MONITOR_PASSWORD: ${MLFLOW_MONITOR_PASSWORD:?}
     depends_on:
       mlflow: {condition: service_healthy}
     restart: "no"
@@ -117,6 +120,31 @@ services:
       MPLCONFIGDIR: /tmp/matplotlib
     volumes:
       - ../ml/readmission:/srv/ml/readmission:ro
+      - ../ml/lib:/srv/ml/lib:ro
+    mem_limit: 1g
+    depends_on:
+      mlflow: {condition: service_healthy}
+      warehouse: {condition: service_healthy}
+    networks: [hdw-ml]
+
+  ml-drift:
+    # Drift and accuracy report for the readmission model, logged to MLflow (ml/monitoring/drift.py).
+    #   docker compose --profile core --profile ml --profile ml-jobs run --rm ml-drift
+    # Its own image: Evidently 0.7 does not run on pandas 3, which the workbench uses.
+    build: ../ml/monitoring
+    image: hdw/ml-monitor:0.7.23
+    profiles: [ml-jobs]
+    command: ["python3", "/srv/ml/monitoring/drift.py"]
+    user: "65534:65534"
+    environment:
+      <<: *ml-env
+      PGAPPNAME: ml-drift:readmission
+      MLFLOW_TRACKING_USERNAME: monitor
+      MLFLOW_TRACKING_PASSWORD: ${MLFLOW_MONITOR_PASSWORD:?}
+      HOME: /tmp
+      MPLCONFIGDIR: /tmp/matplotlib
+    volumes:
+      - ../ml/monitoring:/srv/ml/monitoring:ro
       - ../ml/lib:/srv/ml/lib:ro
     mem_limit: 1g
     depends_on:

@@ -1,0 +1,10 @@
+# The drift job (drift.py). Evidently 0.7.23 imports a pandas internal removed in pandas 3, so this image keeps
+# pandas 2.3; the model libraries match the workbench that trains the model.
+evidently==0.7.23
+pandas==2.3.3
+numpy==2.5.4
+scikit-learn==1.9.1
+skops==0.16.0
+mlflow-skinny==3.17.2
+psycopg[binary]==3.3.6
+sqlalchemy==2.1.6
