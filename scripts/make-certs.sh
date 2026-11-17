@@ -1,0 +1,34 @@
+#!/bin/sh
+# Makes a local certificate authority and a server certificate for TLS (real-data mode: compose.realdata.yml, and the
+# warehouse database in every mode). Writes ./certs, which git ignores, and never overwrites existing files:
+#   certs/ca/      the authority's key and certificate: stays on this machine, never mounted into a container
+#   certs/server/  server.crt, server.key and ca.crt: what the warehouse and the TLS proxy read
+#
+#   scripts/make-certs.sh                       names: localhost and the service names inside Docker
+#   HDW_PUBLIC_HOST=data.hospital.example scripts/make-certs.sh   adds the server's own name
+#
+# On a real server, use a certificate from the hospital's or a public CA instead: put it in certs/server/server.crt
+# and certs/server/server.key, and its chain in certs/server/ca.crt. Browsers trust the local CA only once it is imported.
+set -eu
+cd "$(dirname "$0")/.."
+mkdir -p certs/ca certs/server
+umask 077
+cd certs
+if [ ! -f ca/ca.key ]; then
+  openssl req -x509 -newkey rsa:3072 -nodes -days 1095 -keyout ca/ca.key -out ca/ca.crt \
+    -subj "/CN=Data Lakehouse local CA" -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" 2>/dev/null
+  echo "made certs/ca/ca.crt (local certificate authority)"
+fi
+if [ ! -f server/server.key ]; then
+  san="DNS:localhost,DNS:warehouse,DNS:keycloak,DNS:tls-proxy,DNS:apisix,IP:127.0.0.1"
+  [ -n "${HDW_PUBLIC_HOST:-}" ] && san="$san,DNS:$HDW_PUBLIC_HOST"
+  openssl req -newkey rsa:3072 -nodes -keyout server/server.key -out server.csr -subj "/CN=${HDW_PUBLIC_HOST:-localhost}" 2>/dev/null
+  printf 'subjectAltName=%s\nextendedKeyUsage=serverAuth\nkeyUsage=critical,digitalSignature,keyEncipherment\n' "$san" > server.ext
+  openssl x509 -req -in server.csr -CA ca/ca.crt -CAkey ca/ca.key -CAcreateserial -days 397 -out server/server.crt \
+    -extfile server.ext 2>/dev/null
+  rm -f server.csr server.ext
+  cp ca/ca.crt server/ca.crt
+  echo "made certs/server/server.crt for: $san"
+fi
+chmod 600 ca/ca.key server/server.key
+chmod 644 ca/ca.crt server/server.crt server/ca.crt

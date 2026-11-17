@@ -12,3 +12,6 @@ __pycache__/
 .venv/
 *.egg-info/
 .DS_Store
+
+# TLS keys and certificates (scripts/make-certs.sh)
+certs/
