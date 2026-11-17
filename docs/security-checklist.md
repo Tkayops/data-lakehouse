@@ -13,12 +13,13 @@ services running to probe every entry point. On 17 November: 0 FAIL, 6 WARN, eve
 
 | | Done | Partial | Open | Process |
 |---|---|---|---|---|
-| Controls | 37 | 3 | 16 | 5 |
+| Controls | 45 | 2 | 9 | 5 |
 
-**Before real patient data (go/no-go):** 14 items, marked **Real data** in the Gate column. Four are configuration
-changes (MFA; remove the dev users and the password grant; Keycloak-only tokens; no dev-only fallback secrets), five
-are build work (TLS, disk encryption, database audit, alert routing, a vulnerability scan), and five are process
-(impact assessment and agreements, access review, incident response, staff training, host hardening).
+**Before real patient data (go/no-go):** 14 controls are marked **Real data**. Eight are built into real-data mode
+(`compose.realdata.yml`, started with `scripts/realdata.sh`): one-time codes, no test users or password grant,
+Keycloak-only tokens, no dev fallback secrets, TLS, database session audit, alert routing, and the image scan. What
+remains needs the real server or people: encrypted disks, server hardening, and five process items (impact
+assessment and agreements, access review, incident response, staff training).
 
 ## 1. Identity and access
 
@@ -28,11 +29,11 @@ are build work (TLS, disk encryption, database audit, alert routing, a vulnerabi
 | 1.2 | Role, purpose of use, SMART scopes and patient consent decide every request (Open Policy Agent); unknown or unreachable policy means no access | Done | 118 policy tests; API fail-closed tests | |
 | 1.3 | Row-level security inside the database; a connection without session context sees no rows | Done | migration 007; `search.clinical_note` checked as `hdw_api` with no context | |
 | 1.4 | No database logins for people; each service login sees only what it needs (`hdw_bi`: dashboard views; `hdw_ml`: ML zone, OMOP and vocabularies; monitoring: counts only) | Done | migrations 007, 010, 013, 018, 019; workbench test: 5 identifiable schemas refused | |
-| 1.5 | Second factor (one-time code) for staff sign-in | **Open** ⚙ | Not configured in the realm | **Real data** |
+| 1.5 | Second factor (one-time code) for staff sign-in | Done (real-data mode) ⚙ | `keycloak-sync` with `REALDATA=1` requires a one-time code from every person. Tested on a copy of the realm: after the right password, Keycloak demands authenticator setup before any sign-in | **Real data** |
 | 1.6 | Password policy (14 characters, not the username or email) and brute-force lockout | Done ⚙ | `hdw-realm.json` | |
 | 1.7 | Short tokens (5 minutes) and idle sign-out (30 minutes) | Done ⚙ | `hdw-realm.json` | |
-| 1.8 | No test users or password grant outside the laptop | **Open** ⚙ | 10 `dev.*` users; password grant on `hdw-portal` for testing | **Real data** |
-| 1.9 | The API accepts Keycloak tokens only | **Open** ⚙ | Dev mode also accepts local test tokens; `HDW_AUTH_MODE=oidc` switches it | **Real data** |
+| 1.8 | No test users or password grant outside the laptop | Done (real-data mode) ⚙ | Real-data mode deletes the `dev.*` users and never re-creates them, and turns the password grant off on every client; tested on the realm copy (password grant refused, service client still works) | **Real data** |
+| 1.9 | The API accepts Keycloak tokens only | Done (real-data mode) ⚙ | `compose.realdata.yml` sets `AUTH_MODE=oidc`; JupyterHub on Keycloak too | **Real data** |
 | 1.10 | Emergency access (break-glass) is allowed, recorded and alerted | Done | Audit; Prometheus alert `BreakGlassUsed` | |
 | 1.11 | Partners reach only the exchange server: their own Keycloak role, read only, consented records only | Done | Gateway checks (partner 200, clinician 403, writes refused); loader signs in as `hdw-exchange-hie1` | |
 | 1.12 | One login per person everywhere | Partial | Notebook users share the `hdw_ml` database login and the MLflow `scientist` login; MLflow has its own passwords | Production |
@@ -58,9 +59,9 @@ are build work (TLS, disk encryption, database audit, alert routing, a vulnerabi
 | 3.1 | Every API call audited as FHIR AuditEvent, including refusals and failed sign-ins; if the audit cannot be written, the request fails | Done | API tests; alert `AuditWriteFailures` | |
 | 3.2 | Keycloak records sign-ins and admin changes | Done ⚙ | `hdw-realm.json` | |
 | 3.3 | Each risk prediction stored with the model version and the exact inputs | Done | `serving.risk_assessment`; API tests | |
-| 3.4 | Audit of direct database sessions (pgAudit) | **Open** | Not installed | **Real data** |
+| 3.4 | Audit of direct database sessions (pgAudit) | Done ⚙ | pgAudit 18 (migration 021): administrators everything, notebooks, dashboards and auditors every read, dbt schema changes; values never logged. Tested: a notebook-login read appears with login, application and table | **Real data** |
 | 3.5 | 13 alerts (outages, stale pipeline or backup, audit or policy failures, break-glass, denial spikes) | Done | `monitoring/prometheus/rules`, unit-tested | |
-| 3.6 | Alerts reach a person (email or pager) | **Open** | No Alertmanager routing | **Real data** |
+| 3.6 | Alerts reach a person (email or pager) | Done ⚙ | Alertmanager emails every alert and its resolution (`HDW_ALERT_*`); tested end to end into the laptop mail catcher. Real-data mode requires a real mail server and recipient | **Real data** |
 | 3.7 | Audit search for investigations (OpenSearch) | **Open** | `GET /api/v1/audit` for auditors only | Production |
 
 ## 4. Network and transport
@@ -71,7 +72,7 @@ are build work (TLS, disk encryption, database audit, alert routing, a vulnerabi
 | 4.2 | Services without their own sign-in publish no port (the exchange server) | Done ⚙ | `compose/exchange.yml` | |
 | 4.3 | Notebooks on their own network: no route to Kafka, the API, the policy engine, object storage or the sources | Done | Workbench test: 7 services unreachable | |
 | 4.4 | Rate limit at the gateway (600 requests a minute per client) | Done | `gateway/apisix/apisix.yaml` | |
-| 4.5 | TLS for every connection that leaves the server (gateway, sign-in) and for database connections | **Open** ⚙ | Plain HTTP, acceptable only on localhost | **Real data** |
+| 4.5 | TLS for every connection that leaves the server (gateway, sign-in) and for database connections | Done ⚙ | Real-data mode: one TLS proxy (TLS 1.2+, HSTS) in front of the gateway, Keycloak, Superset, JupyterHub, Grafana, MLflow and Airflow, every other port closed. Warehouse TLS in every mode; the API's connections use it. Tested: certificate verified against the CA, TLS 1.1 refused. Calls between containers on the one host stay plain | **Real data** |
 | 4.6 | Mutual TLS for partner systems | **Open** | | Production |
 | 4.7 | Test server hardened: firewall, updates, SSH keys only | Process | Server not provisioned | **Real data** |
 
@@ -80,10 +81,10 @@ are build work (TLS, disk encryption, database audit, alert routing, a vulnerabi
 | # | Control | Status | Evidence | Gate |
 |---|---|---|---|---|
 | 5.1 | Object storage encrypts its data (backups, raw archive, models) | Done | `weed server -filer.encryptVolumeData` | |
-| 5.2 | Encrypted disks on the server | **Open** | Host setting | **Real data** |
+| 5.2 | Encrypted disks on the server | **Open** ⚙ | A host setting (LUKS on the data volume), made when the server is set up; `security-check.sh` reports it. This laptop's Docker data is not encrypted | **Real data** |
 | 5.3 | Column encryption for national IDs | **Open** | Planned with pgcrypto | Production |
 | 5.4 | Random secrets per environment; `.env` readable by its owner only; never committed | Done ⚙ | `scripts/init-env.sh`; `.gitignore` | |
-| 5.5 | No service starts on a built-in dev password | Partial ⚙ | 20 compose settings fall back to `-dev-only` values when `.env` lacks them; `init-env.sh` sets them all | **Real data** |
+| 5.5 | No service starts on a built-in dev password | Done ⚙ | `scripts/realdata.sh` refuses to start while any secret would fall back to a `-dev-only` value | **Real data** |
 | 5.6 | Secrets in a vault, rotated, per-user database credentials (OpenBao) | **Open** | | Production |
 
 ## 6. Application and supply chain
@@ -94,9 +95,22 @@ are build work (TLS, disk encryption, database audit, alert routing, a vulnerabi
 | 6.2 | Every image and Python package pinned to an exact version | Done ⚙ | `security-check.sh` | |
 | 6.3 | Images built here run as a non-root user | Done ⚙ | Dockerfiles | |
 | 6.4 | No usage telemetry leaves the platform (MLflow, Evidently, dbt) | Done | Environment settings in the images | |
-| 6.5 | Vulnerability scan of images and packages | **Open** | None yet (for example Trivy) | **Real data** (one scan), then every build |
+| 6.5 | Vulnerability scan of images and packages | Done ⚙ (findings open) | `scripts/scan-images.sh` (Trivy 0.76.1), 17 Nov: 87 critical (76 fixable) and 2,400 high in 28 images; [image-scan.md](image-scan.md); fix list below | **Real data** (fix or accept the criticals), then every build |
 | 6.6 | Change control: private repository, reviewed changes | Partial | Private repository; no branch protection or required review | Production |
 | 6.7 | Independent penetration test | **Open** | Budgeted yearly | Production |
+
+### Scan findings: what to do (17 November 2026)
+
+Nearly all findings are in base images from other projects, and most have fixes in newer releases.
+
+| Priority | Action | Critical findings it clears |
+|---|---|---|
+| 1 | Move third-party images to current patch releases and retest: Grafana 12.1.0 (15), SeaweedFS 3.97 (8), Prometheus 3.5.0 (4), HAPI FHIR 8.12.0-2 (4), Debezium Connect 3.7.0 (2), APISIX 3.19.0 (3), PostgreSQL 18.6 (2, also in the warehouse image), Kafka 4.3.2, nginx 1.30.5, kafka-exporter and postgres-exporter (1 each) | 42 |
+| 2 | Images built on Airflow and Superset: upgrade the Debian packages at build time and bump Pillow, Authlib, PyJWT, certifi, brotli and uv; retest the dashboards and the DAGs | 34 |
+| 3 | No fix released yet (libxml2, zlib, SQLite, OpenSSH client in Debian 12): accept for now, rescan weekly, and prefer Debian 13 bases when the upstream images move | 11 |
+
+The images built from `python:3.12-slim` (the API, archiver, loaders, MLflow, the drift job) have no critical findings,
+and 47 of their 48 high ones have no fix released yet.
 
 ## 7. Availability and integrity
 
@@ -128,13 +142,19 @@ are build work (TLS, disk encryption, database audit, alert routing, a vulnerabi
 
 ## Before real patient data: the go/no-go list
 
-1. Require a second factor for every staff account (1.5).
-2. Remove the `dev.*` users and turn off the password grant (1.8); set `HDW_AUTH_MODE=oidc` (1.9).
-3. Name a reviewer and review role assignments (1.13).
-4. Complete the impact assessment and the partner data-sharing agreements (2.7).
-5. Install pgAudit (3.4) and route alerts to a person (3.6).
-6. Put TLS on the gateway, Keycloak and database connections (4.5); harden the server (4.7); encrypt its disks (5.2).
-7. Generate every secret with `init-env.sh` and confirm none falls back to a `-dev-only` value (5.5).
-8. Scan the images once and fix anything critical (6.5).
-9. Write the incident response plan (9.1) and train the staff who will use the platform (9.2).
-10. Run `scripts/security-check.sh --live` on the server: no FAIL, and no WARN left from this list.
+On the server:
+1. Encrypt the data volume (5.2) and harden the host: firewall, updates, SSH keys only (4.7).
+2. Put the server's certificate in `certs/server/` (or run `HDW_PUBLIC_HOST=<host> scripts/make-certs.sh` and
+   distribute the local CA), and set in `.env`: `HDW_PUBLIC_HOST`, `HDW_KEYCLOAK_PUBLIC_URL=https://<host>:8443`,
+   `HDW_BIND_ADDR` (the address users reach), and the alert mail settings `HDW_ALERT_SMTP`, `HDW_ALERT_EMAIL_FROM`,
+   `HDW_ALERT_EMAIL_TO` (and `HDW_ALERT_SMTP_USER` and `HDW_ALERT_SMTP_PASSWORD` if the mail server needs them).
+3. Start only through `scripts/realdata.sh` (its pre-flight refuses dev secrets, plain addresses or missing settings).
+   That brings in 1.5, 1.8, 1.9, 3.4, 3.6, 4.5 and 5.5.
+4. Work through the fix list under 6.5 (priorities 1 and 2), accept what has no fix yet, and scan again after
+   each build (6.5).
+5. Run `scripts/security-check.sh --realdata --live`: no FAIL.
+
+With people:
+6. Complete the impact assessment and the partner data-sharing agreements (2.7).
+7. Name a reviewer and review role assignments (1.13).
+8. Write the incident response plan with named contacts (9.1), and train the staff who will use the platform (9.2).

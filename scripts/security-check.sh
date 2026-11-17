@@ -5,12 +5,18 @@
 #   scripts/security-check.sh          checks that need nothing running (repository, compose files, .env)
 #   scripts/security-check.sh --live   also probes the running stack: every entry point refuses requests without
 #                                      valid credentials (start the services first)
+#   scripts/security-check.sh --realdata [--live]
+#                                      for a server in real-data mode (compose.realdata.yml): runs its pre-flight,
+#                                      treats the laptop-only settings as failures, and probes the HTTPS entry points
 #
 # WARN marks something acceptable on the laptop pilot but not with real patient data or in production.
 set -u
 cd "$(dirname "$0")/.."
 export DOCKER_CONTEXT="${DOCKER_CONTEXT:-default}"
 fails=0; warns=0
+REALDATA=0; LIVE=0
+for a in "$@"; do case "$a" in --realdata) REALDATA=1 ;; --live) LIVE=1 ;; esac; done
+laptop_only() { if [ "$REALDATA" = 1 ]; then fail "$1"; else warn "$1"; fi; }
 pass() { echo "PASS  $1"; }
 warn() { echo "WARN  $1"; warns=$((warns + 1)); }
 fail() { echo "FAIL  $1"; fails=$((fails + 1)); }
@@ -43,8 +49,34 @@ if [ -z "$ports" ]; then fail "could not read the compose configuration"; else
   else pass "all $(echo "$ports" | wc -l) published ports bind to 127.0.0.1"; fi
   if echo "$ports" | grep -q '^fhir-exchange '; then fail "the exchange server publishes a port (it has no sign-in)"; else pass "the exchange server publishes no port"; fi
 fi
-if grep -q -E '^\s*ssl:|ssl_trusted_certificate|"https"' gateway/apisix/config.yaml 2>/dev/null; then pass "the gateway has TLS settings"
-else warn "no TLS: the gateway and services speak plain HTTP (localhost only in the pilot)"; fi
+if [ -f certs/server/server.crt ] && [ -f certs/server/server.key ]; then pass "certificates exist: the warehouse accepts TLS"
+else laptop_only "no certificates (scripts/make-certs.sh): the warehouse runs without TLS"; fi
+rd=$(HDW_KEYCLOAK_PUBLIC_URL=https://x HDW_ALERT_SMTP=x:25 HDW_ALERT_EMAIL_FROM=x HDW_ALERT_EMAIL_TO=x \
+     docker compose -f docker-compose.yml -f compose.realdata.yml $PROFILES config --format json 2>/dev/null | python3 -c '
+import json, sys
+c = json.load(sys.stdin)["services"]
+pub = sorted(n for n, s in c.items() if s.get("ports"))
+print("ports", ",".join(pub))
+print("api", c["api"]["environment"].get("AUTH_MODE"), c["api"]["environment"].get("PREDICTION_ALLOW_CANDIDATE"))
+print("hub", c["jupyterhub"]["environment"].get("HDW_AUTH_MODE"))
+print("sync", c["keycloak-sync"]["environment"].get("REALDATA"))
+print("mailpit", "mailpit" in c)' 2>/dev/null || true)
+if [ -z "$rd" ]; then fail "compose.realdata.yml does not load"; else
+  echo "$rd" | grep -q '^ports tls-proxy,warehouse$' && pass "real-data mode: only the TLS proxy (and the warehouse, TLS, on this machine) publish ports" || fail "real-data mode publishes more than the TLS proxy: $(echo "$rd" | sed -n 's/^ports //p')"
+  echo "$rd" | grep -q '^api oidc false$' && pass "real-data mode: the API takes Keycloak tokens only; only approved models score" || fail "real-data mode: API settings wrong"
+  echo "$rd" | grep -q '^hub oidc$' && pass "real-data mode: JupyterHub signs in through Keycloak" || fail "real-data mode: JupyterHub not on Keycloak"
+  echo "$rd" | grep -q '^sync 1$' && pass "real-data mode: keycloak-sync requires one-time codes, deletes test users, turns the password grant off" || fail "real-data mode: realm hardening off"
+  echo "$rd" | grep -q '^mailpit False$' && pass "real-data mode: alerts go to a real mail server (no mail catcher)" || fail "real-data mode: the laptop mail catcher still runs"
+fi
+grep -q 'shared_preload_libraries=pg_stat_statements,pgaudit' docker-compose.yml && [ -f db/migrations/021_pgaudit.sql ] \
+  && pass "pgAudit records direct database sessions (per login, values not logged)" || fail "pgAudit is not set up"
+grep -q 'alertmanagers' monitoring/prometheus/prometheus.yml && grep -q '^  alertmanager:' compose/monitoring.yml \
+  && pass "Prometheus alerts are routed by email through Alertmanager" || fail "alerts are not routed to anyone"
+# Disks: the volume holding Docker's data (the warehouse, backups, everything) should be encrypted.
+root=$(docker info -f '{{.DockerRootDir}}' 2>/dev/null || true)
+src=$( [ -n "$root" ] && findmnt -n -o SOURCE -T "$root" 2>/dev/null || true)
+if [ -n "$src" ] && lsblk -s -n -o TYPE "$src" 2>/dev/null | grep -q crypt; then pass "Docker's data lives on an encrypted disk ($src)"
+else laptop_only "Docker's data ($root) is not on an encrypted disk (${src:-unknown}): encrypt the server's data volume (LUKS)"; fi
 
 # Supply chain ----------------------------------------------------------------------------------------------------
 images=$(docker compose $PROFILES config --format json 2>/dev/null | python3 -c '
@@ -74,23 +106,40 @@ say("PASS" if "length(" in policy else "FAIL", f"Keycloak password policy: {poli
 say("PASS" if int(r.get("accessTokenLifespan", 9999)) <= 900 else "WARN", f"access tokens last {r.get('accessTokenLifespan')} s")
 say("PASS" if r.get("eventsEnabled") and r.get("adminEventsEnabled") else "FAIL", "Keycloak sign-in and admin events are recorded")
 otp = any(a.get("alias") == "CONFIGURE_TOTP" and a.get("defaultAction") for a in r.get("requiredActions", []))
-say("PASS" if otp else "WARN", "second factor (one-time code) is " + ("required for new users" if otp else "not required: enable before real patient data"))
+say("PASS" if otp else "LAPTOP", "realm file: one-time codes not required (real-data mode requires them)")
 dev = [u["username"] for u in r.get("users", []) if u["username"].startswith("dev.")]
-say("WARN" if dev else "PASS", f"{len(dev)} dev test users in the realm file: remove them outside the laptop" if dev else "no dev test users")
+say("LAPTOP" if dev else "PASS", f"realm file: {len(dev)} dev test users (real-data mode deletes them)" if dev else "no dev test users")
 portal = next((c for c in r["clients"] if c["clientId"] == "hdw-portal"), {})
-say("WARN" if portal.get("directAccessGrantsEnabled") else "PASS",
-    "password grant is " + ("on for hdw-portal (testing): turn off in production" if portal.get("directAccessGrantsEnabled") else "off"))
+say("LAPTOP" if portal.get("directAccessGrantsEnabled") else "PASS",
+    "realm file: password grant on for hdw-portal, for tests (real-data mode turns it off)" if portal.get("directAccessGrantsEnabled") else "password grant off")
 PY
 )
-echo "$out"
+echo "$out" | sed -n '/^PASS\|^FAIL\|^WARN/p'
+echo "$out" | grep '^LAPTOP' | sed 's/^LAPTOP //' | while IFS= read -r line; do echo "LAPTOP $line"; done
 warns=$((warns + $(echo "$out" | grep -c '^WARN'))); fails=$((fails + $(echo "$out" | grep -c '^FAIL')))
-[ "$(sed -n 's/^HDW_AUTH_MODE=//p' .env 2>/dev/null)" = "oidc" ] && pass "the API accepts Keycloak tokens only (HDW_AUTH_MODE=oidc)" \
-  || warn "the API is in dev mode: it accepts local test tokens; set HDW_AUTH_MODE=oidc with real data"
+[ "$REALDATA" = 1 ] || echo "LAPTOP the API runs in dev mode (also takes local test tokens); real-data mode makes it Keycloak-only"
+if [ "$REALDATA" = 1 ]; then
+  sh scripts/realdata.sh --check >/tmp/hdw-preflight.$$ 2>&1 && pass "real-data pre-flight: every secret set, HTTPS addresses, alert mail, certificates" \
+    || fail "real-data pre-flight refused: $(grep '^  - ' /tmp/hdw-preflight.$$ | sed 's/^  - //' | tr '\n' ';')"
+  rm -f /tmp/hdw-preflight.$$
+fi
 [ "$(sed -n 's/^HDW_PREDICTION_ALLOW_CANDIDATE=//p' .env 2>/dev/null)" = "true" ] && fail "HDW_PREDICTION_ALLOW_CANDIDATE=true in .env: unapproved models would score" \
   || pass "only an approved model scores for care (HDW_PREDICTION_ALLOW_CANDIDATE is off)"
 
 # Live probes -------------------------------------------------------------------------------------------------------
-if [ "${1:-}" = "--live" ]; then
+if [ "$LIVE" = 1 ] && [ "$REALDATA" = 1 ]; then
+  ca="--cacert certs/server/ca.crt"
+  for p in "gateway without a token refuses|https://localhost:9443/fhir/Patient|401" "Keycloak answers over TLS|https://localhost:8443/realms/hdw|200"; do
+    name=${p%%|*}; rest=${p#*|}; url=${rest%|*}; want=${rest##*|}
+    code=$(curl -s $ca -o /dev/null -w '%{http_code}' --max-time 5 "$url" 2>/dev/null)
+    [ "$code" = "$want" ] && pass "$name -> $code" || fail "$name -> $code (expected $want)"
+  done
+  for port in 8000 8080 9080 5000 8888 8088 3000 8082 9090 9093 8025; do
+    code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 "http://localhost:$port/" 2>/dev/null)
+    [ "$code" = "000" ] || fail "plain HTTP answers on port $port ($code): real-data mode should close it"
+  done
+  pass "no plain-HTTP service ports answer (checked 11)"
+elif [ "$LIVE" = 1 ]; then
   probe() {  # name, url, expected code(s)
     code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "$2" 2>/dev/null)
     case " $3 " in *" $code "*) pass "$1 -> $code" ;; *) [ "$code" = "000" ] && warn "$1: not running" || fail "$1 -> $code (expected $3)" ;; esac
@@ -106,5 +155,5 @@ if [ "${1:-}" = "--live" ]; then
 fi
 
 echo "---"
-echo "security-check: $fails FAIL, $warns WARN (WARN: fine on the laptop pilot, not with real data; see docs/security-checklist.md)"
+echo "security-check: $fails FAIL, $warns WARN$( [ "$REALDATA" = 1 ] && echo ' (real-data mode)' || echo '; LAPTOP lines are laptop settings that real-data mode replaces')"
 [ "$fails" -eq 0 ]

@@ -110,7 +110,7 @@ Add profiles to the `up` command to start more. Every address binds to `localhos
 | Profile | Starts | Open | Sign in |
 |---|---|---|---|
 | `orchestration` | Airflow | http://localhost:8082 | `admin`, `AIRFLOW_ADMIN_PASSWORD` |
-| `monitoring` | Prometheus, Grafana, exporters | http://localhost:3000 | `admin`, `GRAFANA_ADMIN_PASSWORD` |
+| `monitoring` | Prometheus, Grafana, exporters, Alertmanager (emails alerts), Mailpit (laptop mail catcher) | http://localhost:3000; alert emails at http://localhost:8025 | Grafana: `admin`, `GRAFANA_ADMIN_PASSWORD` |
 | `identity` | Keycloak, APISIX gateway; `keycloak-sync` adds anything newer in `hdw-realm.json` to an existing realm | http://localhost:8080 (gateway on :9080) | `admin`, `KEYCLOAK_ADMIN_PASSWORD`; test users in `identity/keycloak/dev-users.env` |
 | `bi` (needs `identity`) | Superset: Health Overview, Costs and Insurance, Clinical Services, Pharmacy, Operations | http://localhost:8088 | A Keycloak test user (`dev.data_engineer` is the Superset admin) |
 | `ml` | MLflow (with sign-in), JupyterHub | http://localhost:5000, http://localhost:8888 | MLflow: `admin`, `MLFLOW_ADMIN_PASSWORD` (also `approver`, `trainer`, `scientist`). JupyterHub: `scientist`, `JUPYTERHUB_DEV_PASSWORD`; or Keycloak with `HDW_JUPYTERHUB_AUTH_MODE=oidc` (role `data_scientist`) |
@@ -123,6 +123,29 @@ docker compose --profile core --profile pipeline --profile orchestration --profi
 ```
 
 Instead of repeating `--profile`, you can set `export COMPOSE_PROFILES=core,pipeline,orchestration` and run plain `docker compose up -d`.
+
+### Real-data mode
+
+Before real patient data reaches a server, start the stack in real-data mode. It adds `compose.realdata.yml`, after
+a pre-flight check that refuses dev secrets, plain-HTTP addresses, missing alert mail settings or missing
+certificates:
+
+```bash
+scripts/make-certs.sh                                            # or put the server's own certificate in certs/server/
+scripts/realdata.sh --profile core --profile pipeline --profile identity up -d
+```
+
+What changes:
+- **One entry point:** a TLS proxy (TLS 1.2+) is the only service with ports. Gateway :9443, Keycloak :8443,
+  Superset :8444, JupyterHub :8889, Grafana :3443, MLflow :5443, Airflow :8483.
+- **Keycloak:** every person must set up a one-time code, the `dev.*` users are deleted, and the password grant is off.
+  The API and JupyterHub accept Keycloak sign-in only.
+- **Alerts:** emailed to a real address (`HDW_ALERT_SMTP`, `HDW_ALERT_EMAIL_FROM`, `HDW_ALERT_EMAIL_TO` in `.env`).
+
+In every mode, the warehouse accepts TLS (once `certs/server` exists) and pgAudit records direct database sessions
+(`docker compose logs warehouse`). Check a server with `scripts/security-check.sh --realdata --live`. See
+[docs/security-checklist.md](docs/security-checklist.md) for what remains: encrypted disks, server hardening, and the
+process items.
 
 ### Stop, restart, reset
 
@@ -238,7 +261,15 @@ Security checklist and drift schedule, 17 Nov 2026:
 - **Security checklist:** [docs/security-checklist.md](docs/security-checklist.md), 61 controls with status, evidence and gate; 14 must be closed before real patient data (go/no-go list at its end). `scripts/security-check.sh` runs the automatable checks; add `--live` with the services up to probe every entry point.
 - **Drift report weekly:** Airflow runs it every Monday at 03:00 (`hdw_ml_drift_weekly`, in the orchestration profile, needs `ml` running); a run with an alert fails.
 
-Not built in the pilot (planned after it): NiFi for sources without change-data-capture, OpenBao, OpenSearch, Kubernetes manifests and failover, Alertmanager routing, and the bulk export endpoint.
+Security build, 17 Nov 2026 (go/no-go items):
+- **Real-data mode** (`compose.realdata.yml`, `scripts/realdata.sh`): one TLS proxy, one-time codes for every person, no test users or password grant, Keycloak-only tokens, no dev secrets, alerts to a real mail server. The realm hardening was tested on a copy of the realm, then deleted: after the right password Keycloak demands authenticator setup, the password grant is refused, and the exchange service client still works.
+- **TLS:** proxy tested with the certificate verified against the local CA, TLS 1.1 refused, HSTS set. The warehouse accepts TLS in every mode, and the API's connections use it.
+- **pgAudit** (migration 021): direct database sessions audited per login, values never logged.
+- **Alert routing:** Alertmanager emails every alert; tested end to end into Mailpit, the laptop mail catcher (http://localhost:8025).
+- **Image scan:** `scripts/scan-images.sh` (Trivy), results in [docs/image-scan.md](docs/image-scan.md).
+- `scripts/security-check.sh`: 0 FAIL on the laptop.
+
+Not built in the pilot (planned after it): NiFi for sources without change-data-capture, OpenBao, OpenSearch, Kubernetes manifests and failover, and the bulk export endpoint.
 
 ## Before production
 
@@ -247,4 +278,4 @@ Not built in the pilot (planned after it): NiFi for sources without change-data-
 - Set `AUTH_MODE=oidc` on the API, and run OPA as a sidecar in each API pod.
 - Keep secrets in OpenBao instead of `.env`. Turn off Keycloak direct-access grants and delete the dev users.
 - Put MLflow behind Keycloak (oauth2-proxy) instead of its own passwords, and give each notebook user their own MLflow login.
-- Enable pgAudit and TLS everywhere, and add column encryption for national IDs.
+- Add column encryption for national IDs, mutual TLS for partner systems, and off-site backups with object lock.

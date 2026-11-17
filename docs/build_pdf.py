@@ -383,7 +383,7 @@ story += [table([["Layer", "Components", "Responsibility"],
                  ["Lakehouse", "Apache Iceberg on object storage; PostgreSQL 18, dbt", "Raw lake: every change, all history, in an open format. Curated layer: staging mirror, conformed core, five domain schemas, marts, governance, audit, history"],
                  ["Policy", "Open Policy Agent, PostgreSQL row-level security", "Decide each request; filter rows inside every query"],
                  ["Serve", "Data API (FastAPI), Valkey cache, Apache Superset, HAPI FHIR exchange server", "FHIR R4, dataset and notes-search endpoints; dashboards on marts; records for partners"],
-                 ["Gateway", "Apache APISIX, Keycloak", "Token validation, rate limits; sign-in, SMART scopes (TLS and MFA before real data)"],
+                 ["Gateway", "Apache APISIX, Keycloak; TLS proxy in real-data mode", "Token validation, rate limits; sign-in with one-time codes, SMART scopes; TLS 1.2+"],
                  ["ML and research", "dbt ML and OMOP models, JupyterHub, MLflow", "De-identified training data and OMOP research model, notebooks, experiments, model registry and approval"],
                  ["Operate", "Apache Airflow, dbt tests, Prometheus/Grafana and OpenSearch (planned)", "Scheduling, data quality, metrics, audit search"]],
                 [0.13, 0.35, 0.52], bold_first=True)]
@@ -623,28 +623,30 @@ story += [P("**Small-count protection:** in the mart, counts under 5 are hidden.
 # 10 Security
 story += H1("Security and compliance controls")
 story += [table([["Requirement", "Control", "Status"],
-                 ["Access control", "Keycloak sign-in; OPA role, scope, purpose and consent checks; row-level security; no database logins for end users; MFA required before real data", "Built; MFA open"],
+                 ["Access control", "Keycloak sign-in with one-time codes (real-data mode); OPA role, scope, purpose and consent checks; row-level security; no database logins for end users", "Built, tested"],
                  ["Minimum necessary", "Field masks by column tag; dashboards on de-identified marts only", "Built"],
                  ["Consent", "FHIR Consent enforced per request and inside multi-patient queries; break-glass alerted", "Built"],
                  ["Audit", "FHIR AuditEvent for every API call, including denials and failed sign-ins, delivered through Kafka", "Built"],
-                 ["Audit of database access", "pgAudit for direct database sessions", "Planned"],
+                 ["Audit of database access", "pgAudit per login: administrators everything; notebooks, dashboards and auditors every read; values never logged", "Built, tested"],
                  ["Integrity", "dbt tests, write-audit-publish, Provenance per batch, nightly reconciliation, FHIR validation", "Built, tested"],
                  ["Scanned documents", "Originals kept in the raw lake; OCR text tagged as free text and masked; low-confidence pages reviewed by a person", "Planned"],
-                 ["Encryption in transit", "TLS at the gateway, Keycloak and database connections; mutual TLS for partners", "Open: plain HTTP on localhost in the pilot; TLS before real data"],
-                 ["Encryption at rest", "Object storage encrypts backups, the archive and models; disk encryption and pgcrypto for national IDs", "Object storage built; disks before real data"],
+                 ["Encryption in transit", "Real-data mode: one TLS proxy (TLS 1.2+, HSTS) in front of every web service, all other ports closed; warehouse TLS in every mode; mutual TLS for partners later", "Built, tested"],
+                 ["Encryption at rest", "Object storage encrypts backups, the archive and models; encrypted server disks (set up with the server); pgcrypto for national IDs later", "Object storage built; disks with the server"],
                  ["Secrets", "Random secrets per environment; OpenBao in production", "Local only"],
                  ["Availability and recovery", "WAL archiving and nightly backups with a tested restore drill; replica, DR site and object lock in production", "Backups built; failover planned"],
-                 ["Monitoring and alerting", "13 Prometheus alerts: outages, stale pipeline or backup, audit or policy failures, break-glass, denial spikes", "Built; routing to email or pager planned"],
+                 ["Monitoring and alerting", "13 Prometheus alerts (outages, stale pipeline or backup, audit or policy failures, break-glass, denial spikes), emailed by Alertmanager", "Built, tested"],
                  ["AI and ML", "De-identified, consent-filtered training data; notebooks on an isolated network; model approval recorded; prediction reads audited", "Built, tested; predictions stored and audited; drift checked weekly"]],
                 [0.2, 0.58, 0.22], bold_first=True),
           P("These controls map to the HIPAA Security Rule, GDPR and most national health-data laws.", "small"),
           P("**Security checklist** (`docs/security-checklist.md`, 17 November 2026): 61 controls, each with its status, evidence "
-            "and gate. 37 are done, 3 partial, 16 open and 5 need people or paperwork. 14 must be closed before real patient "
-            "data: a second sign-in factor, removing the test users and the password grant, Keycloak-only tokens, no dev "
-            "fallback secrets, TLS, disk encryption, database session audit, alert routing, a vulnerability scan, and five "
-            "process items (impact assessment and agreements, access review, incident response, staff training, server "
-            "hardening). `scripts/security-check.sh` checks the automatable ones and, with `--live`, probes every entry point: "
-            "0 FAIL and 6 WARN, each WARN one of those 14 items.")]
+            "and gate. 45 are done, 2 partial, 9 open and 5 need people or paperwork. Of the 14 that gate real patient data, "
+            "eight are built into **real-data mode** (`compose.realdata.yml`, started with `scripts/realdata.sh`, whose "
+            "pre-flight refuses dev secrets and plain addresses): one-time codes for every person, no test users or password "
+            "grant, Keycloak-only tokens, TLS, database session audit, alert email and the image scan. Left: encrypted "
+            "disks and hardening on the real server, and five process items (impact assessment and agreements, access "
+            "review, incident response, staff training), plus the image-scan fix list: 87 critical findings, 76 of them fixed "
+            "by newer releases of the images. `scripts/security-check.sh` checks the automatable controls; "
+            "`--realdata --live` checks a server.")]
 
 # 11 AI and ML
 story += H1("AI and ML (phase 2)")
@@ -837,7 +839,11 @@ story += [table([["Suite", "Tests", "Covers", "Result"],
                  ["FHIR validation", "800", "17 resource types, identified and de-identified, against base R4 and its vital-sign profiles; a broken resource is rejected", "0 errors"],
                  ["Alert rule tests", "9", "promtool unit tests for staleness, break-glass, audit failures, error rate, lag, denials", "All pass"],
                  ["Airflow runs", "4 DAGs", "15-minute build publishes, then rebuilds the ML zone; nightly reconciliation 6 of 6 checks pass; hourly exchange refresh; weekly drift report", "All pass"],
-                 ["Security check", "28", "22 checks of the repository, compose files, realm and settings; 6 live probes of every entry point", "0 FAIL, 6 WARN (open items before real data)"],
+                 ["Security check", "36", "30 checks of the repository, compose files, real-data configuration, realm, disks and settings; 6 live probes of every entry point (`--realdata --live` probes the HTTPS ones)", "0 FAIL on the laptop"],
+                 ["Real-data realm hardening", "5", "On a copy of the realm: one-time code demanded after the right password; test users deleted and never re-created; password grant refused; service client still works; a second run changes nothing", "All pass"],
+                 ["TLS", "5", "Gateway and Keycloak over TLS, certificate verified against the CA; untrusted certificate and TLS 1.1 refused; HSTS; warehouse connections from the API use TLS", "All pass"],
+                 ["Image scan (Trivy)", "28 images", "87 critical (76 with a fix) and 2,400 high, nearly all in other projects' base images; fix list in the security checklist", "Findings open"],
+                 ["pgAudit and alert email", "2", "A read through the notebook login is in the audit log with login, application and table; a test alert arrives by email", "All pass"],
                  ["ML zone data tests", "16", "No identifier columns; no refused or restricted patient; keys, labels and features in range", "All pass"],
                  ["OMOP data tests", "37", "Keys and links between OMOP tables; no refused, restricted or labelled patient; no identifiers, free text or sensitive codes; dates shifted, the same shift within a patient", "All pass"],
                  ["Exchange server", "6", "Partner reads the consented records through the gateway; clinician refused; writes and deletes refused; a record the partner may not see is removed on the next load; hourly Airflow refresh", "All pass"],
@@ -979,7 +985,9 @@ story += [table([["Variable", "Used by", "Purpose"],
                  ["HAPI_DB_PASSWORD, HDW_EXCHANGE_PARTNER_ORG", "fhir-exchange, exchange-load", "Exchange server's database login; the partner whose view is copied"],
                  ["HDW_EXCHANGE_CLIENT_SECRET", "keycloak, exchange-load, airflow", "Secret of the exchange loader's Keycloak service client"],
                  ["MLFLOW_ADMIN / TRAINER / APPROVER / SCIENTIST_PASSWORD, MLFLOW_SECRET_KEY", "mlflow, ml jobs, jupyterhub", "MLflow sign-in: one login per role; the key signs sessions"],
-                 ["HDW_JUPYTERHUB_AUTH_MODE", "jupyterhub", "dev (one local account) or oidc (Keycloak); defaults to HDW_AUTH_MODE"]],
+                 ["HDW_JUPYTERHUB_AUTH_MODE", "jupyterhub", "dev (one local account) or oidc (Keycloak); defaults to HDW_AUTH_MODE"],
+                 ["HDW_PUBLIC_HOST, HDW_KEYCLOAK_PUBLIC_URL", "real-data mode", "The server's name (as in its certificate) and Keycloak's HTTPS address"],
+                 ["HDW_ALERT_SMTP, HDW_ALERT_EMAIL_FROM / TO, HDW_ALERT_SMTP_USER / PASSWORD", "alertmanager", "Where alert emails go; real-data mode requires a real mail server"]],
                 [0.4, 0.22, 0.38], bold_first=True),
           P("All values are generated by `scripts/init-env.sh` into `.env`, which is never committed. In production, OpenBao supplies them.", "small")]
 
