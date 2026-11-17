@@ -35,10 +35,13 @@ class Authenticator:
     def __init__(self, s: Settings):
         self.s = s
         self.jwks = None
-        if s.auth_mode == "oidc":
+        if s.oidc_jwks_url or s.oidc_issuer:
+            # Keys are fetched on first use, so the API starts even while Keycloak is down.
             url = s.oidc_jwks_url or f"{s.oidc_issuer}/protocol/openid-connect/certs"
             self.jwks = jwt.PyJWKClient(url, cache_keys=True, lifespan=300)
-        elif not s.dev_jwt_secret:
+        if s.auth_mode == "oidc" and self.jwks is None:
+            raise RuntimeError("AUTH_MODE=oidc needs OIDC_ISSUER or OIDC_JWKS_URL")
+        if s.auth_mode != "oidc" and not s.dev_jwt_secret:
             raise RuntimeError("AUTH_MODE=dev needs DEV_JWT_SECRET")
 
     async def subject(self, request: Request) -> Subject:
@@ -46,14 +49,19 @@ class Authenticator:
         if not header.lower().startswith("bearer "):
             raise ApiError(401, "login", "A bearer token is required.")
         token = header[7:].strip()
+        # oidc: Keycloak tokens (RS256) only. dev: local test tokens (HS256) and, when Keycloak is configured,
+        # Keycloak tokens too, so service clients can use their real credentials on a laptop.
         try:
-            if self.jwks is not None:
+            alg = jwt.get_unverified_header(token).get("alg")
+            if alg == "RS256" and self.jwks is not None:
                 key = (await run_in_threadpool(self.jwks.get_signing_key_from_jwt, token)).key
                 claims = jwt.decode(token, key, algorithms=["RS256"], audience=self.s.oidc_audience, issuer=self.s.oidc_issuer)
-            else:
+            elif alg == "HS256" and self.s.auth_mode != "oidc":
                 claims = jwt.decode(token, self.s.dev_jwt_secret, algorithms=["HS256"],
                                     audience=self.s.oidc_audience, issuer=self.s.dev_jwt_issuer)
-        except jwt.PyJWTError as e:
+            else:
+                raise jwt.InvalidAlgorithmError(f"signing algorithm {alg} is not accepted in {self.s.auth_mode} mode")
+        except (jwt.PyJWTError, jwt.PyJWKClientError) as e:
             raise ApiError(401, "login", f"The token is not valid: {e}.") from None
         return Subject(
             id=str(claims.get("sub")),

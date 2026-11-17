@@ -54,7 +54,7 @@ services:
       API_URL: http://api:8000
       EXCHANGE_URL: http://fhir-exchange:8080/fhir
       EXCHANGE_PARTNER_ORG: ${HDW_EXCHANGE_PARTNER_ORG:-ORG-HIE1}
-      DEV_JWT_SECRET: ${DEV_JWT_SECRET:-}
+      EXCHANGE_CLIENT_SECRET: ${HDW_EXCHANGE_CLIENT_SECRET:-}
       # --- read by pipeline/dbt/profiles.yml ---
       DBT_HOST: warehouse
       DBT_PORT: "5432"

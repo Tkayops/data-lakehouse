@@ -23,9 +23,8 @@ services:
                            "enforce_referential_integrity_on_delete": false,
                            "allow_external_references": true, "cr_enabled": false, "mdm_enabled": false,
                            "default_page_size": 50, "max_page_size": 200}}}
-    ports:
-      # Local only, for loading and the web tester. Partners come through the gateway.
-      - "${HDW_BIND_ADDR:-127.0.0.1}:8090:8080"
+    # No published port: HAPI has no sign-in of its own, so the only way in from outside Docker is the gateway
+    # (Keycloak token with the partner role, GET only). The loader writes over the internal network.
     depends_on:
       meta-db: { condition: service_healthy }
     mem_limit: 1200m
@@ -41,7 +40,8 @@ services:
       API_URL: http://api:8000
       EXCHANGE_URL: http://fhir-exchange:8080/fhir
       EXCHANGE_PARTNER_ORG: ${HDW_EXCHANGE_PARTNER_ORG:-ORG-HIE1}
-      DEV_JWT_SECRET: ${DEV_JWT_SECRET:?}
+      # The partner's Keycloak service client (identity profile); see exchange/load.py.
+      EXCHANGE_CLIENT_SECRET: ${HDW_EXCHANGE_CLIENT_SECRET:-}
     volumes: ["../exchange:/exchange:ro"]
     restart: "no"
     networks: [hdw]

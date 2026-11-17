@@ -62,3 +62,55 @@ def test_patient_mapping_deidentified():
 def test_date_prefixes():
     assert fhir.date_conditions(["ge2025-01-01", "lt2025-02-01"]) == [(">=", "2025-01-01"), ("<", "2025-02-01")]
     assert fhir.date_conditions(["2025-03-04"]) == [(">=", "2025-03-04"), ("<", "2025-03-05")]
+
+
+# Token rules: dev accepts local test tokens and Keycloak tokens; oidc accepts Keycloak tokens only. -----------
+def _token_check(mode, token, key):
+    import asyncio
+    from types import SimpleNamespace
+
+    from starlette.requests import Request
+
+    from app.auth import Authenticator
+    from app.config import Settings
+
+    s = Settings(db_dsn="postgresql://unused", auth_mode=mode, dev_jwt_secret="unit-test-secret-long-enough-for-hs256-keys",
+                 oidc_issuer="http://kc.test/realms/hdw")
+    a = Authenticator(s)
+    a.jwks = SimpleNamespace(get_signing_key_from_jwt=lambda _t: SimpleNamespace(key=key))  # no network
+    req = Request({"type": "http", "headers": [(b"authorization", f"Bearer {token}".encode())]})
+    return asyncio.run(a.subject(req))
+
+
+def _tokens():
+    import time
+
+    import jwt
+    from cryptography.hazmat.primitives.asymmetric import rsa
+
+    now = int(time.time())
+    body = {"aud": "hdw-api", "sub": "u1", "iat": now, "exp": now + 60, "realm_access": {"roles": ["partner"]},
+            "scope": "user/*.rs", "org_id": "ORG-HIE1"}
+    priv, other = rsa.generate_private_key(public_exponent=65537, key_size=2048), rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    dev = jwt.encode({**body, "iss": "hdw-dev"}, "unit-test-secret-long-enough-for-hs256-keys", algorithm="HS256")
+    kc = jwt.encode({**body, "iss": "http://kc.test/realms/hdw"}, priv, algorithm="RS256")
+    return dev, kc, priv.public_key(), other.public_key()
+
+
+def test_dev_mode_accepts_test_and_keycloak_tokens():
+    dev, kc, pub, _ = _tokens()
+    assert _token_check("dev", dev, pub).org_id == "ORG-HIE1"
+    assert _token_check("dev", kc, pub).roles == ["partner"]
+
+
+def test_oidc_mode_refuses_test_tokens_and_wrong_keys():
+    import pytest
+
+    from app.errors import ApiError
+
+    dev, kc, pub, other = _tokens()
+    assert _token_check("oidc", kc, pub).scopes == ["user/*.rs"]
+    with pytest.raises(ApiError):
+        _token_check("oidc", dev, pub)
+    with pytest.raises(ApiError):
+        _token_check("dev", kc, other)
