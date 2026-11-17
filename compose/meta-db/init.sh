@@ -24,4 +24,5 @@ create_tool_db keycloak keycloak "${KEYCLOAK_DB_PASSWORD:?KEYCLOAK_DB_PASSWORD i
 create_tool_db airflow  airflow  "${AIRFLOW_DB_PASSWORD:?AIRFLOW_DB_PASSWORD is required}"
 create_tool_db superset superset "${SUPERSET_DB_PASSWORD:?SUPERSET_DB_PASSWORD is required}"
 create_tool_db mlflow   mlflow   "${MLFLOW_DB_PASSWORD:?MLFLOW_DB_PASSWORD is required}"
+create_tool_db mlflow_auth mlflow "${MLFLOW_DB_PASSWORD:?MLFLOW_DB_PASSWORD is required}"  # MLflow sign-in
 create_tool_db hapi     hapi     "${HAPI_DB_PASSWORD:?HAPI_DB_PASSWORD is required}"

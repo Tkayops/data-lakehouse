@@ -1,0 +1,83 @@
+"""MLflow users and permissions (service mlflow-init, after MLflow starts). Idempotent; prints no secret.
+
+Users (passwords from .env):
+  trainer    the training job: edits experiment readmission-30d and registers versions of readmission_30d
+  approver   the person who approves: the only user who can change readmission_30d_production, where an approved
+             version is copied and given the alias `champion` (ml/readmission/approve.py)
+  scientist  notebooks: reads everything, creates and runs their own experiments
+  admin      everything (MLflow's built-in admin)
+
+MLflow's permissions are per model: editing a model covers both registering versions and setting aliases. So the
+trainer's model and the approved model are separate, and the trainer cannot make anything champion.
+"""
+import os
+import sys
+import time
+
+import requests
+
+URL = os.environ.get("MLFLOW_URL", "http://mlflow:5000").rstrip("/")
+ADMIN = ("admin", os.environ["MLFLOW_AUTH_ADMIN_PASSWORD"])
+USERS = {"trainer": "MLFLOW_TRAINER_PASSWORD", "approver": "MLFLOW_APPROVER_PASSWORD", "scientist": "MLFLOW_SCIENTIST_PASSWORD"}
+CANDIDATES, PRODUCTION, EXPERIMENT = "readmission_30d", "readmission_30d_production", "readmission-30d"
+GRANTS = [  # (user, resource type, resource, permission)
+    ("trainer", "experiment", EXPERIMENT, "EDIT"),
+    ("trainer", "registered_model", CANDIDATES, "EDIT"),
+    ("approver", "registered_model", CANDIDATES, "EDIT"),      # tags the version it approves
+    ("approver", "registered_model", PRODUCTION, "MANAGE"),
+]
+
+
+def call(method, path, **kw):
+    r = requests.request(method, f"{URL}{path}", auth=ADMIN, timeout=30, **kw)
+    return r
+
+
+def wait():
+    for _ in range(60):
+        try:
+            if requests.get(f"{URL}/health", timeout=5).status_code == 200:
+                return
+        except requests.RequestException:
+            pass
+        time.sleep(5)
+    sys.exit("mlflow-init: MLflow did not answer")
+
+
+def main():
+    wait()
+    for user, var in USERS.items():
+        password = os.environ[var]
+        r = call("POST", "/api/2.0/mlflow/users/create", json={"username": user, "password": password})
+        if r.status_code == 200:
+            print(f"mlflow-init: user {user} created")
+        else:  # exists: keep its password in line with .env
+            r = call("PATCH", "/api/2.0/mlflow/users/update-password", json={"username": user, "password": password})
+            r.raise_for_status()
+
+    for name in (CANDIDATES, PRODUCTION):
+        if call("GET", "/api/2.0/mlflow/registered-models/get", params={"name": name}).status_code == 404:
+            call("POST", "/api/2.0/mlflow/registered-models/create", json={"name": name}).raise_for_status()
+            print(f"mlflow-init: registered model {name} created")
+    call("PATCH", "/api/2.0/mlflow/registered-models/update", json={
+        "name": PRODUCTION, "description": "Approved versions of the 30-day readmission model. Only the approver can "
+        "change this model; ml/readmission/approve.py copies a pending version of readmission_30d here and makes it `champion`."})
+    r = call("GET", "/api/2.0/mlflow/experiments/get-by-name", params={"experiment_name": EXPERIMENT})
+    if r.status_code == 404:
+        r = call("POST", "/api/2.0/mlflow/experiments/create", json={"name": EXPERIMENT})
+        r.raise_for_status()
+        experiment_id = r.json()["experiment_id"]
+        print(f"mlflow-init: experiment {EXPERIMENT} created")
+    else:
+        r.raise_for_status()
+        experiment_id = r.json()["experiment"]["experiment_id"]
+
+    for user, rtype, resource, permission in GRANTS:
+        rid = experiment_id if rtype == "experiment" else resource
+        call("POST", "/api/3.0/mlflow/users/permissions/grant", json={
+            "username": user, "resource_type": rtype, "resource_id": rid, "permission": permission}).raise_for_status()
+    print(f"mlflow-init: users {', '.join(USERS)} and {len(GRANTS)} grants are in place")
+
+
+if __name__ == "__main__":
+    main()

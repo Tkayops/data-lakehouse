@@ -8,8 +8,9 @@ validation window, then refit and report once on the most recent, untouched test
 bootstrap confidence intervals, calibration, the follow-up flag rule, and the same by age band, sex and facility.
 
 Logs everything to MLflow (experiment readmission-30d), including the model card, and registers the model as
-readmission_30d with the alias `candidate`. Making a version the `champion` is a human approval step
-(ml/README.md); nothing here does it.
+readmission_30d with the alias `candidate`. Approval is a human step (ml/readmission/approve.py, run as the MLflow
+user `approver`): it copies the version into readmission_30d_production and makes it `champion`. This job signs in
+as `trainer`, which cannot change readmission_30d_production.
 """
 
 import datetime as dt
@@ -250,7 +251,7 @@ out on retraining). Data digest `{ctx['digest']}`. Code `train.py` sha256 `{ctx[
 scikit-learn {sklearn.__version__}, pandas {pd.__version__}, numpy {np.__version__}, MLflow {mlflow.__version__}.
 
 ## Approval
-Not yet approved. Approval sets the `champion` alias on this version and records who approved it and why
+Not yet approved. Approval copies this version into `readmission_30d_production` as `champion` and records who approved it and why
 (ml/README.md). Approver, date and decision: _pending_.
 """
 
@@ -321,7 +322,7 @@ def main():
 
     client.update_registered_model(MODEL_NAME, description=(
         "30-day readmission risk at discharge, from ml.readmission_features. Aliases: `candidate` is the newest "
-        "trained version; `champion` is the version approved for use (set by a person, see ml/README.md)."))
+        "trained version. Approved versions are copied to readmission_30d_production, alias `champion` (ml/README.md)."))
     # The registry caps descriptions at 5,000 characters: keep a summary there; the full card is in the run.
     client.update_model_version(MODEL_NAME, version, description=(
         f"Candidate, not approved. Trained {dt.date.today():%d %b %Y} on synthetic demo data. {chosen}; test AUROC "

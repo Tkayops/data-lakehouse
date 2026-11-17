@@ -33,6 +33,10 @@ services:
       AWS_DEFAULT_REGION: us-east-1
       # GenAI background jobs are not used here; off, they would start extra server processes.
       MLFLOW_SERVER_ENABLE_JOB_EXECUTION: "false"
+      # Sign-in (basic auth): users and permissions in their own database; see ml/mlflow/entrypoint.sh.
+      MLFLOW_AUTH_DATABASE_URI: postgresql+psycopg2://mlflow:${MLFLOW_DB_PASSWORD:?}@meta-db:5432/mlflow_auth
+      MLFLOW_AUTH_ADMIN_PASSWORD: ${MLFLOW_ADMIN_PASSWORD:?run scripts/init-env.sh to add it}
+      MLFLOW_FLASK_SERVER_SECRET_KEY: ${MLFLOW_SECRET_KEY:?run scripts/init-env.sh to add it}  # signs sign-in sessions
     ports: ["${HDW_BIND_ADDR:-127.0.0.1}:5000:5000"]
     mem_limit: 768m
     depends_on:
@@ -46,6 +50,22 @@ services:
       start_period: 30s
     networks: [hdw, hdw-ml]
 
+  mlflow-init:
+    # Users and permissions for MLflow (ml/mlflow/bootstrap_users.py). Runs after MLflow on every `up` and exits.
+    image: hdw/mlflow:3.17.2
+    profiles: [ml]
+    entrypoint: ["python", "/usr/local/lib/hdw/bootstrap_users.py"]
+    environment:
+      MLFLOW_URL: http://mlflow:5000
+      MLFLOW_AUTH_ADMIN_PASSWORD: ${MLFLOW_ADMIN_PASSWORD:?}
+      MLFLOW_TRAINER_PASSWORD: ${MLFLOW_TRAINER_PASSWORD:?}
+      MLFLOW_APPROVER_PASSWORD: ${MLFLOW_APPROVER_PASSWORD:?}
+      MLFLOW_SCIENTIST_PASSWORD: ${MLFLOW_SCIENTIST_PASSWORD:?}
+    depends_on:
+      mlflow: {condition: service_healthy}
+    restart: "no"
+    networks: [hdw]
+
   jupyterhub:
     build: ../ml/workbench
     image: hdw/workbench:5.4.6
@@ -54,7 +74,11 @@ services:
     command: ["jupyterhub", "-f", "/srv/jupyterhub/jupyterhub_config.py"]
     environment:
       <<: *ml-env
-      HDW_AUTH_MODE: ${HDW_AUTH_MODE:-dev}
+      # Sign-in: dev (one local account) or oidc (Keycloak). Its own setting, so the hub can use Keycloak while
+      # the API stays in dev mode; it follows HDW_AUTH_MODE when unset.
+      HDW_AUTH_MODE: ${HDW_JUPYTERHUB_AUTH_MODE:-${HDW_AUTH_MODE:-dev}}
+      # Notebooks sign in to MLflow as `scientist` (read everything, run their own experiments).
+      MLFLOW_SCIENTIST_PASSWORD: ${MLFLOW_SCIENTIST_PASSWORD:?}
       JUPYTERHUB_DEV_PASSWORD: ${JUPYTERHUB_DEV_PASSWORD:-}
       JUPYTERHUB_OAUTH_CLIENT_SECRET: ${JUPYTERHUB_OAUTH_CLIENT_SECRET:-}
       HDW_KEYCLOAK_PUBLIC_URL: ${HDW_KEYCLOAK_PUBLIC_URL:-http://localhost:8080}
@@ -86,6 +110,9 @@ services:
     environment:
       <<: *ml-env
       PGAPPNAME: ml-train:readmission
+      # MLflow user `trainer`: registers versions of readmission_30d; cannot approve (see ml/mlflow/bootstrap_users.py).
+      MLFLOW_TRACKING_USERNAME: trainer
+      MLFLOW_TRACKING_PASSWORD: ${MLFLOW_TRAINER_PASSWORD:?}
       HOME: /tmp
       MPLCONFIGDIR: /tmp/matplotlib
     volumes:
@@ -95,6 +122,26 @@ services:
     depends_on:
       mlflow: {condition: service_healthy}
       warehouse: {condition: service_healthy}
+    networks: [hdw-ml]
+
+  ml-approve:
+    # The human approval step, run by the approver: copies a pending version into readmission_30d_production and
+    # makes it champion. Its own service so the training job never holds the approver's credentials.
+    #   docker compose --profile core --profile ml --profile ml-jobs run --rm ml-approve --version 3 \
+    #       --approver "Name, role" --reason "..."
+    image: hdw/workbench:5.4.6
+    profiles: [ml-jobs]
+    entrypoint: ["python3", "/srv/ml/readmission/approve.py"]
+    user: "65534:65534"
+    environment:
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      MLFLOW_TRACKING_USERNAME: approver
+      MLFLOW_TRACKING_PASSWORD: ${MLFLOW_APPROVER_PASSWORD:?}
+      HOME: /tmp
+    volumes:
+      - ../ml/readmission:/srv/ml/readmission:ro
+    depends_on:
+      mlflow: {condition: service_healthy}
     networks: [hdw-ml]
 
 volumes:
