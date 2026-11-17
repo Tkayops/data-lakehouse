@@ -282,7 +282,7 @@ page2 = [*H2("Added from the planning whiteboard"),
          *H2("Plan and next steps (3-week pilot, two streams in parallel)"),
          table([["", "Platform and data", "Machine learning"],
                 ["Done", "Every phase 1 item; phase 3 exchange, OMOP and notes search; 5 dashboards", "Training zone, MLflow, model and card; prediction endpoint (FHIR RiskAssessment); drift report"],
-                ["Next", "Connect one real source; security checklist", "Approve a model trained on real data; schedule the drift report"],
+                ["Next", "Connect one real source; close the 14 security items that gate real data", "Approve a model trained on real data; schedule the drift report"],
                 ["Then", "Day 15 demo and go or no-go review", "Retrain on real de-identified data; review for approval"],
                 ["After the pilot", "OCR for scanned paper; Kubernetes and failover; Apache NiFi; OpenBao", "Apache Spark, Feast, KServe; claim-denial model"]],
                [0.14, 0.43, 0.43])]

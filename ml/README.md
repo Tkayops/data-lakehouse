@@ -106,7 +106,9 @@ accuracy is compared with the model's test stays, overall and by age band, sex a
 AUROC and sensitivity only with 10 readmissions and 10 non-readmissions). It logs to the MLflow experiment
 `readmission-30d-monitoring` as `monitor`: both Evidently reports (HTML), `accuracy_by_group.csv`, `summary.json`,
 and the tag `alert=true` when 30% or more of the columns drift or AUROC falls 0.10 below the model's test AUROC. It
-runs in its own image (`monitoring/Dockerfile`) because Evidently 0.7.23 does not support pandas 3.
+runs in its own image (`monitoring/Dockerfile`) because Evidently 0.7.23 does not support pandas 3. Airflow runs it
+every Monday at 03:00 (`hdw_ml_drift_weekly`, from a separate environment in the Airflow image), and a run that raises
+an alert fails so it shows in Airflow.
 
 ## Known limits (pilot)
 

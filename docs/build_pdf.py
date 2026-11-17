@@ -290,7 +290,7 @@ def architecture_drawing():
     text(130, 540, "TLS, token check, rate limits", 11, color=MUTED)
     box(432, 500, 300, 52)
     text(446, 522, "Keycloak", bold=True)
-    text(446, 540, "sign-in, MFA, SMART scopes", 11, color=MUTED)
+    text(446, 540, "sign-in, SMART scopes", 11, color=MUTED)
     arrow(266, 552, 266, 582)
     g.add(Line(600, Y(468), 600, Y(484), strokeColor=MUTED, strokeWidth=1.2))
     g.add(Line(600, Y(484), 424, Y(484), strokeColor=MUTED, strokeWidth=1.2))
@@ -383,7 +383,7 @@ story += [table([["Layer", "Components", "Responsibility"],
                  ["Lakehouse", "Apache Iceberg on object storage; PostgreSQL 18, dbt", "Raw lake: every change, all history, in an open format. Curated layer: staging mirror, conformed core, five domain schemas, marts, governance, audit, history"],
                  ["Policy", "Open Policy Agent, PostgreSQL row-level security", "Decide each request; filter rows inside every query"],
                  ["Serve", "Data API (FastAPI), Valkey cache, Apache Superset, HAPI FHIR exchange server", "FHIR R4, dataset and notes-search endpoints; dashboards on marts; records for partners"],
-                 ["Gateway", "Apache APISIX, Keycloak", "TLS, token validation, rate limits; sign-in, MFA, SMART scopes"],
+                 ["Gateway", "Apache APISIX, Keycloak", "Token validation, rate limits; sign-in, SMART scopes (TLS and MFA before real data)"],
                  ["ML and research", "dbt ML and OMOP models, JupyterHub, MLflow", "De-identified training data and OMOP research model, notebooks, experiments, model registry and approval"],
                  ["Operate", "Apache Airflow, dbt tests, Prometheus/Grafana and OpenSearch (planned)", "Scheduling, data quality, metrics, audit search"]],
                 [0.13, 0.35, 0.52], bold_first=True)]
@@ -623,21 +623,28 @@ story += [P("**Small-count protection:** in the mart, counts under 5 are hidden.
 # 10 Security
 story += H1("Security and compliance controls")
 story += [table([["Requirement", "Control", "Status"],
-                 ["Access control", "Keycloak with MFA; OPA role, scope, purpose and consent checks; row-level security; no database logins for end users", "Built"],
+                 ["Access control", "Keycloak sign-in; OPA role, scope, purpose and consent checks; row-level security; no database logins for end users; MFA required before real data", "Built; MFA open"],
                  ["Minimum necessary", "Field masks by column tag; dashboards on de-identified marts only", "Built"],
                  ["Consent", "FHIR Consent enforced per request and inside multi-patient queries; break-glass alerted", "Built"],
                  ["Audit", "FHIR AuditEvent for every API call, including denials and failed sign-ins, delivered through Kafka", "Built"],
                  ["Audit of database access", "pgAudit for direct database sessions", "Planned"],
                  ["Integrity", "dbt tests, write-audit-publish, Provenance per batch, nightly reconciliation, FHIR validation", "Built, tested"],
                  ["Scanned documents", "Originals kept in the raw lake; OCR text tagged as free text and masked; low-confidence pages reviewed by a person", "Planned"],
-                 ["Encryption in transit", "TLS at the gateway; mutual TLS for partners", "Configured; TLS certificates for production pending"],
-                 ["Encryption at rest", "Object storage encrypts backups and the archive; disk encryption and pgcrypto for national IDs", "Partly built"],
+                 ["Encryption in transit", "TLS at the gateway, Keycloak and database connections; mutual TLS for partners", "Open: plain HTTP on localhost in the pilot; TLS before real data"],
+                 ["Encryption at rest", "Object storage encrypts backups, the archive and models; disk encryption and pgcrypto for national IDs", "Object storage built; disks before real data"],
                  ["Secrets", "Random secrets per environment; OpenBao in production", "Local only"],
                  ["Availability and recovery", "WAL archiving and nightly backups with a tested restore drill; replica, DR site and object lock in production", "Backups built; failover planned"],
                  ["Monitoring and alerting", "13 Prometheus alerts: outages, stale pipeline or backup, audit or policy failures, break-glass, denial spikes", "Built; routing to email or pager planned"],
-                 ["AI and ML", "De-identified, consent-filtered training data; notebooks on an isolated network; model approval recorded; prediction reads audited", "Built; prediction audit in week 3"]],
+                 ["AI and ML", "De-identified, consent-filtered training data; notebooks on an isolated network; model approval recorded; prediction reads audited", "Built, tested; predictions stored and audited; drift checked weekly"]],
                 [0.2, 0.58, 0.22], bold_first=True),
-          P("These controls map to the HIPAA Security Rule, GDPR and most national health-data laws.", "small")]
+          P("These controls map to the HIPAA Security Rule, GDPR and most national health-data laws.", "small"),
+          P("**Security checklist** (`docs/security-checklist.md`, 17 November 2026): 61 controls, each with its status, evidence "
+            "and gate. 37 are done, 3 partial, 16 open and 5 need people or paperwork. 14 must be closed before real patient "
+            "data: a second sign-in factor, removing the test users and the password grant, Keycloak-only tokens, no dev "
+            "fallback secrets, TLS, disk encryption, database session audit, alert routing, a vulnerability scan, and five "
+            "process items (impact assessment and agreements, access review, incident response, staff training, server "
+            "hardening). `scripts/security-check.sh` checks the automatable ones and, with `--live`, probes every entry point: "
+            "0 FAIL and 6 WARN, each WARN one of those 14 items.")]
 
 # 11 AI and ML
 story += H1("AI and ML (phase 2)")
@@ -688,7 +695,8 @@ story += H2("Drift and accuracy monitoring")
 story += [P("An Evidently job compares the last 6 months of discharges with the model's training stays (drift of every "
             "feature and of the score) and with its test stays (accuracy overall and by age band, sex and facility, with "
             "small groups hidden). It logs both reports, a subgroup table and an alert flag to MLflow. First run on the "
-            "synthetic data: 5 of 24 columns drifted, AUROC 0.43 against 0.42 at training, no alert.")]
+            "synthetic data: 5 of 24 columns drifted, AUROC 0.43 against 0.42 at training, no alert. Airflow runs it every Monday "
+            "(`hdw_ml_drift_weekly`); a run with an alert fails, so it shows in Airflow.")]
 story += H2("Model approval")
 story += [P("Training registers each version as `candidate` with approval status pending. A version is used only after a named "
             "person makes it `champion` with `approve.py`, which records who, when and why. It refuses versions that are not "
@@ -703,7 +711,7 @@ story += [table([["Need", "In the pilot", "After the pilot"],
                  ["Features", "dbt point-in-time feature tables (built)", "Feast, with online features from Valkey"],
                  ["Feature engineering", "pandas on the test server (built)", "Apache Spark"],
                  ["Model serving", "Policy-checked prediction endpoint in the Data API; results stored as FHIR RiskAssessment (built)", "KServe behind APISIX and OPA"],
-                 ["Monitoring", "Evidently: drift and accuracy by patient subgroup (built, on demand)", "Same, scheduled"]], [0.24, 0.43, 0.33], bold_first=True)]
+                 ["Monitoring", "Evidently: drift and accuracy by patient subgroup (built; weekly in Airflow)", "Same, alerts routed to the model owner"]], [0.24, 0.43, 0.33], bold_first=True)]
 story += bullets(["**Inpatient:** 30-day readmission risk at discharge (first model, built)", "**Claims:** denial risk before submission (second model)",
                   "**Outpatient:** no-show prediction · **Finance:** cash-flow forecast · **Procurement:** stock-out prediction"])
 
@@ -828,7 +836,8 @@ story += [table([["Suite", "Tests", "Covers", "Result"],
                  ["Raw archive check", "1", "58,076 events archived = 58,078 Kafka messages minus 2 deletion markers", "Pass"],
                  ["FHIR validation", "800", "17 resource types, identified and de-identified, against base R4 and its vital-sign profiles; a broken resource is rejected", "0 errors"],
                  ["Alert rule tests", "9", "promtool unit tests for staleness, break-glass, audit failures, error rate, lag, denials", "All pass"],
-                 ["Airflow runs", "2 DAGs", "15-minute build publishes, then rebuilds the ML zone; nightly reconciliation 6 of 6 checks pass", "All pass"],
+                 ["Airflow runs", "4 DAGs", "15-minute build publishes, then rebuilds the ML zone; nightly reconciliation 6 of 6 checks pass; hourly exchange refresh; weekly drift report", "All pass"],
+                 ["Security check", "28", "22 checks of the repository, compose files, realm and settings; 6 live probes of every entry point", "0 FAIL, 6 WARN (open items before real data)"],
                  ["ML zone data tests", "16", "No identifier columns; no refused or restricted patient; keys, labels and features in range", "All pass"],
                  ["OMOP data tests", "37", "Keys and links between OMOP tables; no refused, restricted or labelled patient; no identifiers, free text or sensitive codes; dates shifted, the same shift within a patient", "All pass"],
                  ["Exchange server", "6", "Partner reads the consented records through the gateway; clinician refused; writes and deletes refused; a record the partner may not see is removed on the next load; hourly Airflow refresh", "All pass"],
