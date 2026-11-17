@@ -2,6 +2,7 @@
 # auditing direct database sessions, and a start-up wrapper that turns TLS on when certificates are mounted.
 FROM postgres:18.6
 RUN apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
  && apt-get install -y --no-install-recommends barman-cli-cloud python3-boto3 postgresql-18-pgaudit \
  && rm -rf /var/lib/apt/lists/*
 COPY backup/ /opt/hdw-backup/

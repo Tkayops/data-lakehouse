@@ -72,7 +72,7 @@ services:
 
   objectstore:
     # S3-compatible object storage for backups and the raw archive. Production: Ceph or cloud storage with object lock.
-    image: chrislusf/seaweedfs:3.97
+    image: chrislusf/seaweedfs:4.52
     profiles: [core]
     restart: unless-stopped
     entrypoint: ["/bin/sh", "-c"]
@@ -187,6 +187,9 @@ services:
       MLFLOW_TRACKING_PASSWORD: ${MLFLOW_API_PASSWORD:-}
       MLFLOW_DISABLE_TELEMETRY: "true"
       MLFLOW_ENABLE_PROXY_MULTIPART_DOWNLOAD: "false"
+      # Fail fast when MLflow is down (503 within seconds) instead of the client's long retry loop.
+      MLFLOW_HTTP_REQUEST_MAX_RETRIES: "1"
+      MLFLOW_HTTP_REQUEST_TIMEOUT: "10"
       # Dev only: score with the newest unapproved candidate when no version is approved (results say so).
       PREDICTION_ALLOW_CANDIDATE: ${HDW_PREDICTION_ALLOW_CANDIDATE:-false}
     ports: ["127.0.0.1:8000:8000"]

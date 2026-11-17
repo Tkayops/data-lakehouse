@@ -116,7 +116,8 @@ services:
     networks: [hdw]
 
   apisix:
-    image: apache/apisix:3.19.0-debian
+    build: ../gateway/apisix
+    image: hdw/apisix:3.19.0-patched
     profiles: [identity]
     restart: unless-stopped
     environment:

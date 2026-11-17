@@ -54,7 +54,7 @@ services:
     networks: [hdw]
 
   prometheus:
-    image: prom/prometheus:v3.5.0
+    image: prom/prometheus:v3.15.1
     profiles: [monitoring]
     restart: unless-stopped
     command:
@@ -78,7 +78,7 @@ services:
     networks: [hdw]
 
   grafana:
-    image: grafana/grafana:12.1.0
+    image: grafana/grafana:12.4.14
     profiles: [monitoring]
     restart: unless-stopped
     environment:
@@ -121,6 +121,8 @@ services:
     networks: [hdw]
 
   postgres-exporter:
+    # Held at v0.17.1: later versions dropped --extend.query-path, which the hdw_* metrics behind the pipeline, backup
+    # and data-quality alerts use. Its one critical scan finding (Go runtime) is accepted until those queries move.
     image: prometheuscommunity/postgres-exporter:v0.17.1
     profiles: [monitoring]
     restart: unless-stopped
@@ -145,7 +147,7 @@ services:
     networks: [hdw]
 
   kafka-exporter:
-    image: danielqsj/kafka-exporter:v1.9.0
+    image: danielqsj/kafka-exporter:v1.11.0
     profiles: [monitoring]
     # Exits when Kafka is unreachable at start-up; the restart policy brings it back once Kafka is up.
     restart: unless-stopped
