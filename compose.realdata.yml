@@ -1,0 +1,94 @@
+# Real-data mode: the settings that must hold before real patient data reaches the server
+# (docs/security-checklist.md, "Before real patient data"). Start the stack through the wrapper, which first checks
+# that every secret is set in .env (no dev fallback) and that certificates exist:
+#
+#   scripts/realdata.sh --profile core --profile pipeline --profile identity up -d
+#
+# What changes against the laptop setup:
+#   - one entry point: the TLS proxy (tls-proxy), the only service with published ports; every other port is closed
+#   - the API and JupyterHub accept Keycloak sign-in only; only an approved model scores for care
+#   - keycloak-sync hardens the realm: one-time codes for everyone, dev.* users deleted, password grant off
+#   - alerts go to a real mail server (HDW_ALERT_* required); the laptop mail catcher is not started
+# .env must also set HDW_KEYCLOAK_PUBLIC_URL=https://<host>:8443 and HDW_PUBLIC_HOST=<host>.
+
+services:
+  tls-proxy:
+    image: nginx:1.30.5-alpine
+    restart: unless-stopped
+    volumes:
+      - ./gateway/tls-proxy/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./certs/server:/tls:ro
+    ports:
+      - "${HDW_BIND_ADDR:-127.0.0.1}:9443:9443"   # gateway: Data API and exchange
+      - "${HDW_BIND_ADDR:-127.0.0.1}:8443:8443"   # Keycloak
+      - "${HDW_BIND_ADDR:-127.0.0.1}:8444:8444"   # Superset
+      - "${HDW_BIND_ADDR:-127.0.0.1}:8889:8889"   # JupyterHub
+      - "${HDW_BIND_ADDR:-127.0.0.1}:3443:3443"   # Grafana
+      - "${HDW_BIND_ADDR:-127.0.0.1}:5443:5443"   # MLflow
+      - "${HDW_BIND_ADDR:-127.0.0.1}:8483:8483"   # Airflow
+    mem_limit: 64m
+    networks: [hdw]
+
+  api:
+    ports: !reset []
+    environment:
+      AUTH_MODE: oidc
+      PREDICTION_ALLOW_CANDIDATE: "false"
+      OIDC_ISSUER: ${HDW_KEYCLOAK_PUBLIC_URL:?set HDW_KEYCLOAK_PUBLIC_URL=https://<host>:8443 in .env}/realms/hdw
+
+  apisix:
+    ports: !reset []
+    environment:
+      HDW_OIDC_ISSUER: ${HDW_KEYCLOAK_PUBLIC_URL:?}/realms/hdw
+
+  keycloak:
+    ports: !reset []
+    environment:
+      KC_HOSTNAME: ${HDW_KEYCLOAK_PUBLIC_URL:?}
+      KC_PROXY_HEADERS: xforwarded
+
+  keycloak-sync:
+    environment:
+      REALDATA: "1"
+      HDW_PUBLIC_HOST: ${HDW_PUBLIC_HOST:-localhost}
+
+  jupyterhub:
+    ports: !reset []
+    environment:
+      HDW_AUTH_MODE: oidc
+      JUPYTERHUB_PUBLIC_URL: https://${HDW_PUBLIC_HOST:-localhost}:8889
+
+  superset:
+    ports: !reset []
+    environment:
+      SUPERSET_ENABLE_PROXY_FIX: "true"
+      SUPERSET_SESSION_COOKIE_SECURE: "true"
+
+  alertmanager:
+    ports: !reset []
+    environment:
+      HDW_ALERT_SMTP: ${HDW_ALERT_SMTP:?set the alert mail server (host:port) in .env}
+      HDW_ALERT_EMAIL_FROM: ${HDW_ALERT_EMAIL_FROM:?set the alert sender in .env}
+      HDW_ALERT_EMAIL_TO: ${HDW_ALERT_EMAIL_TO:?set who receives alerts in .env}
+      HDW_ALERT_SMTP_REQUIRE_TLS: ${HDW_ALERT_SMTP_REQUIRE_TLS:-true}
+
+  mailpit:
+    profiles: !override [laptop-only]
+
+  # Every other published port is closed: reach these through the TLS proxy, or not at all from outside Docker.
+  mlflow:
+    ports: !reset []
+  grafana:
+    ports: !reset []
+  airflow:
+    ports: !reset []
+  prometheus:
+    ports: !reset []
+  opa:
+    ports: !reset []
+  objectstore:
+    ports: !reset []
+  connect:
+    ports: !reset []
+  source-ehr:
+    ports: !reset []

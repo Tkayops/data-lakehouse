@@ -1,0 +1,37 @@
+#!/bin/sh
+# Starts or manages the stack in real-data mode (compose.realdata.yml) after a pre-flight check. Arguments go to
+# docker compose, for example:
+#   scripts/realdata.sh --profile core --profile pipeline --profile identity up -d
+#   scripts/realdata.sh --profile core ps
+#   scripts/realdata.sh --check          the pre-flight only
+# The check refuses to go on when a secret would fall back to a built-in dev value, the public addresses are not
+# HTTPS, alerts have nowhere to go, or certificates are missing. It prints setting names, never values.
+set -eu
+cd "$(dirname "$0")/.."
+problems=""
+need() { grep -q "^$1=." .env 2>/dev/null || problems="$problems\n  - $1 is not set in .env${2:+ ($2)}"; }
+value_has() { grep "^$1=" .env 2>/dev/null | grep -q -- "$2"; }
+
+[ -f .env ] || { echo "no .env: run scripts/init-env.sh"; exit 1; }
+# Every setting the compose files fall back to a '-dev-only' value for must be set in .env.
+for var in $(grep -h -o -E '\$\{[A-Z_]+:-[^}]*dev-only\}' docker-compose.yml compose/*.yml | sed -E 's/^\$\{([A-Z_]+):-.*/\1/' | sort -u); do
+  need "$var" "it would fall back to a dev value"
+  value_has "$var" "dev-only" && problems="$problems\n  - $var still holds a dev value"
+done
+need HDW_KEYCLOAK_PUBLIC_URL "https://<host>:8443"
+value_has HDW_KEYCLOAK_PUBLIC_URL "=https://" || problems="$problems\n  - HDW_KEYCLOAK_PUBLIC_URL must start with https://"
+need HDW_PUBLIC_HOST "the server's name, as in its certificate"
+need HDW_ALERT_SMTP "host:port of the mail server for alerts"
+need HDW_ALERT_EMAIL_FROM
+need HDW_ALERT_EMAIL_TO
+value_has HDW_ALERT_SMTP "mailpit" && problems="$problems\n  - HDW_ALERT_SMTP points at the laptop mail catcher"
+value_has HDW_PREDICTION_ALLOW_CANDIDATE "=true" && problems="$problems\n  - HDW_PREDICTION_ALLOW_CANDIDATE=true would let an unapproved model score"
+[ -f certs/server/server.crt ] && [ -f certs/server/server.key ] || problems="$problems\n  - no certs/server/server.crt and server.key (scripts/make-certs.sh, or the server's own certificate)"
+
+if [ -n "$problems" ]; then
+  printf "real-data pre-flight refused:%b\n" "$problems"
+  exit 1
+fi
+echo "real-data pre-flight passed"
+[ "${1:-}" = "--check" ] && exit 0   # pre-flight only (scripts/security-check.sh --realdata)
+exec docker compose -f docker-compose.yml -f compose.realdata.yml "$@"

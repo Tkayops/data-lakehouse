@@ -9,6 +9,13 @@ No secret is printed.
 
 Runs on every `docker compose --profile identity up` (service keycloak-sync), or on demand:
     docker compose --profile identity run --rm keycloak-sync
+
+With REALDATA=1 (real-data mode, compose.realdata.yml) it then hardens the realm for real patient data:
+  - every person must set up and use a one-time code (TOTP) at sign-in: new users at their first sign-in, existing
+    users at their next one; service accounts (client credentials) are not affected;
+  - the dev.* test users are deleted, and the password grant is turned off on every client;
+  - the HTTPS addresses of the TLS proxy (HDW_PUBLIC_HOST, default localhost) are added to the clients' redirect URIs.
+REALM_NAME points it at another realm, for testing the hardening on a copy.
 """
 import json
 import os
@@ -77,9 +84,68 @@ def sync_mappers(kc: httpx.Client, path: str, wanted: list[dict], owner: str):
             added.append(f"mapper {m['name']} on {owner}")
 
 
+HTTPS_REDIRECTS = {  # client -> (redirect path, port on the TLS proxy); see compose.realdata.yml
+    "superset": ("/oauth-authorized/keycloak", 8444),
+    "jupyterhub": ("/hub/oauth_callback", 8889),
+    "hdw-portal": ("/*", 9443),
+}
+
+
+def harden(kc: httpx.Client, base: str):
+    """Real-data settings. Only ever tightens."""
+    actions = {a["alias"]: a for a in kc.get(f"{base}/authentication/required-actions").json()}
+    totp = actions.get("CONFIGURE_TOTP")
+    if totp and not (totp.get("enabled") and totp.get("defaultAction")):
+        ok(kc.put(f"{base}/authentication/required-actions/CONFIGURE_TOTP", json={**totp, "enabled": True, "defaultAction": True}),
+           "require one-time codes")
+        added.append("one-time code (TOTP) required for every new user")
+    users, first = [], 0
+    while True:
+        page = kc.get(f"{base}/users", params={"first": first, "max": 100, "briefRepresentation": "false"}).json()
+        users += page
+        if len(page) < 100:
+            break
+        first += 100
+    removed, mfa = [], 0
+    for u in users:
+        if u["username"].startswith("service-account-"):
+            continue
+        if u["username"].startswith("dev."):
+            ok(kc.delete(f"{base}/users/{u['id']}"), f"delete {u['username']}")
+            removed.append(u["username"])
+            continue
+        has_otp = any(c.get("type") == "otp" for c in kc.get(f"{base}/users/{u['id']}/credentials").json())
+        if not has_otp and "CONFIGURE_TOTP" not in (u.get("requiredActions") or []):
+            ok(kc.put(f"{base}/users/{u['id']}", json={**u, "requiredActions": [*(u.get("requiredActions") or []), "CONFIGURE_TOTP"]}),
+               f"one-time code for {u['username']}")
+            mfa += 1
+    if removed:
+        added.append(f"deleted {len(removed)} test users ({', '.join(sorted(removed))})")
+    if mfa:
+        added.append(f"{mfa} existing users must set up a one-time code at their next sign-in")
+    host = os.environ.get("HDW_PUBLIC_HOST", "localhost")
+    for c in kc.get(f"{base}/clients").json():
+        change = {}
+        if c.get("directAccessGrantsEnabled"):
+            change["directAccessGrantsEnabled"] = False
+        if c["clientId"] in HTTPS_REDIRECTS:
+            path, port = HTTPS_REDIRECTS[c["clientId"]]
+            origin = f"https://{host}:{port}"
+            uris = list(c.get("redirectUris") or [])
+            origins = list(c.get("webOrigins") or [])
+            if origin + path not in uris:
+                change["redirectUris"] = uris + [origin + path]
+            if origin not in origins:
+                change["webOrigins"] = origins + [origin]
+        if change:
+            ok(kc.put(f"{base}/clients/{c['id']}", json={**c, **change}), f"harden client {c['clientId']}")
+            added.append(f"client {c['clientId']}: " + ", ".join(
+                "password grant off" if k == "directAccessGrantsEnabled" else f"{k} + https://{host}" for k in change))
+
+
 def main():
     realm_doc = json.load(open(REALM_FILE))
-    realm = realm_doc["realm"]
+    realm = os.environ.get("REALM_NAME") or realm_doc["realm"]
     kc = admin_client()
     if kc.get(f"/{realm}").status_code == 404:
         sys.exit(f"keycloak-sync: realm {realm} does not exist yet; Keycloak imports it on its first start")
@@ -136,6 +202,8 @@ def main():
             uid, name = current["id"], current["username"]
         else:
             name = user["username"]
+            if os.environ.get("REALDATA") == "1" and name.startswith("dev."):
+                continue  # real-data mode: test users are never created, not even for a moment
             found = kc.get(f"{base}/users", params={"username": name, "exact": "true"}).json()
             if not found:
                 body = fill(strip_ids({k: v for k, v in user.items() if k not in ("realmRoles", "clientRoles")}))
@@ -148,6 +216,9 @@ def main():
         if missing:
             ok(kc.post(f"{base}/users/{uid}/role-mappings/realm", json=missing), f"roles of {name}")
             added.append(f"roles {', '.join(r['name'] for r in missing)} for {name}")
+
+    if os.environ.get("REALDATA") == "1":
+        harden(kc, base)
 
     print("keycloak-sync: realm " + realm + (" was already up to date" if not added else ", added:"))
     for item in added:
