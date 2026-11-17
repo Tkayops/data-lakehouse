@@ -81,6 +81,10 @@ models:
     ml:
       +schema: ml
       +materialized: table
+    # Views the Data API reads to score a stay (security_invoker: row-level security of the caller applies).
+    serving:
+      +schema: serving
+      +materialized: view
     # The OMOP CDM 5.4 research model, built with the ML zone and read by data scientists as hdw_ml.
     omop:
       +schema: omop

@@ -1,0 +1,6 @@
+version: 2
+# Live, published tables the serving view reads, under the caller's row-level security (security_invoker).
+sources:
+  - {name: serving_core, schema: core, tables: [{name: patient}]}
+  - {name: serving_inpatient, schema: clinical_inpatient, tables: [{name: admission}, {name: diagnosis}, {name: observation}]}
+  - {name: serving_outpatient, schema: clinical_outpatient, tables: [{name: visit}]}

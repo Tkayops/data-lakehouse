@@ -9,6 +9,7 @@ import hashlib
 import json
 import time
 import uuid
+from datetime import datetime, timezone
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from urllib.parse import urlencode
@@ -28,6 +29,7 @@ from .errors import ApiError
 from .masking import filter_allowed, select_expressions
 from .metrics import LATENCY, REQUESTS, render
 from .policy import Policy
+from .prediction import ReadmissionModel
 
 FHIR_JSON = "application/fhir+json"
 RESERVED = {"columns", "limit", "after"}
@@ -58,6 +60,7 @@ async def lifespan(app: FastAPI):
     app.state.audit = AuditLog(s)
     app.state.cache = redis.from_url(s.valkey_url, decode_responses=True)
     app.state.auth = Authenticator(s)
+    app.state.model = ReadmissionModel(s)
     secret = (s.dev_jwt_secret or "") + ":cursor"
     app.state.cursor = Fernet(base64.urlsafe_b64encode(hashlib.sha256(secret.encode()).digest()))
     for attempt in range(30):  # dependencies may still be starting
@@ -481,6 +484,69 @@ async def kpis(area: str, request: Request):
     data = json.loads(cached)
     await audit(request, ctx, "success", kind="aggregate", rtype=f"kpi.{area}", decision=decision, count=len(data))
     return respond({"area": area, "months": data})
+
+
+# Readmission risk (pilot week 3) --------------------------------------------------------------------------
+# POST /fhir/Encounter/{id}/$readmission-risk scores one finished stay with the approved model and stores the result
+# as a RiskAssessment (GET /fhir/RiskAssessment). Checked like a read of that patient's record, twice (before the
+# query, then with the patient's consent and the stay's labels), and only for care: the purpose must be TREAT or
+# ETREAT. The features come from serving.readmission_features_live under the caller's row-level security.
+CARE_PURPOSES = {"TREAT", "ETREAT"}
+RISK_DOMAINS = ["core", "clinical_inpatient", "clinical_outpatient"]
+INSERT_RISK = """INSERT INTO serving.risk_assessment (assessment_id, encounter_id, patient_id, facility_id, model_name,
+                     model_version, model_approved, score, threshold, flagged, features, requested_by, purpose, request_id,
+                     created_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12, $13, $14, $15)"""
+# No RETURNING: it would apply the read policy to the new row, and this write connection has no session context.
+
+
+@app.post("/fhir/Encounter/{rid}/$readmission-risk", tags=["fhir"], status_code=201)
+async def readmission_risk(rid: str, request: Request):
+    ctx = await context(request)
+    if ctx.purpose not in CARE_PURPOSES:
+        reasons = [f"readmission risk is for care only (purpose TREAT or ETREAT), not {ctx.purpose}"]
+        await audit(request, ctx, "denied", kind="fhir", rtype="RiskAssessment", reasons=reasons)
+        raise Denied(reasons)
+    encounter = fhir.unfid(rid)
+    first = await authorize(request, ctx, kind="fhir", rtype="RiskAssessment", domains=RISK_DOMAINS, action="read")
+    if "patient_id" in set(first.get("mask_tags") or []):
+        reasons = ["a risk score is about an identified patient: not available at de-identified access"]
+        await audit(request, ctx, "denied", kind="fhir", rtype="RiskAssessment", decision=first, reasons=reasons)
+        raise Denied(reasons)
+    rf = dict(first.get("row_filter") or {})
+    if ctx.purpose == "ETREAT":
+        rf["break_glass"] = True  # confirmed or refused by the second decision below
+    async with request.app.state.db.governed(rf, ctx.subject) as conn:
+        stay = await conn.fetchrow("SELECT encounter_id, patient_id, facility_id, confidentiality, sensitivity "
+                                   "FROM clinical_inpatient.admission WHERE encounter_id = $1", encounter)
+        features = await conn.fetchrow("SELECT * FROM serving.readmission_features_live WHERE encounter_id = $1",
+                                       encounter) if stay else None
+    if stay is None:
+        await audit(request, ctx, "success", kind="fhir", rtype="RiskAssessment", decision=first, count=0)
+        raise ApiError(404, "not-found", f"Encounter/{rid} was not found or is not visible to you.")
+    labels = {"confidentiality": stay["confidentiality"], "sensitivity": list(stay["sensitivity"] or [])}
+    decision = await authorize(request, ctx, kind="fhir", rtype="RiskAssessment", domains=RISK_DOMAINS, action="read",
+                               patient=stay["patient_id"], labels=labels)
+    if features is None:
+        raise ApiError(422, "invalid", "Only finished hospital stays can be scored: discharged, and not deceased or "
+                                       "transferred to another hospital.")
+    model = await request.app.state.model.get()
+    feats = {k: (float(v) if hasattr(v, "as_tuple") else v) for k, v in dict(features).items()}  # Decimal -> float
+    score = await request.app.state.model.score(model, feats)
+    row = {"id": str(uuid.uuid4()), "encounter_id": stay["encounter_id"], "patient_id": stay["patient_id"],
+           "facility_id": stay["facility_id"], "model_name": model.name, "model_version": model.version,
+           "model_approved": model.approved, "score": score, "threshold": model.threshold,
+           "flagged": score >= model.threshold, "created_at": datetime.now(timezone.utc)}
+    async with request.app.state.db.pool.acquire() as conn:
+        await conn.execute(
+            INSERT_RISK, row["id"], row["encounter_id"], row["patient_id"], row["facility_id"], row["model_name"],
+            row["model_version"], row["model_approved"], row["score"], row["threshold"], row["flagged"],
+            json.dumps({f: feats.get(f) for f in model.features}, default=str), ctx.subject.id, ctx.purpose,
+            ctx.request_id, row["created_at"])
+    await audit(request, ctx, "success", kind="fhir", rtype="RiskAssessment", decision=decision,
+                patient=stay["patient_id"], count=1)
+    resource = fhir.map_risk_assessment({**row, **labels}, set(decision.get("mask_tags") or []))
+    return respond(resource, 201, FHIR_JSON)
 
 
 # Search over clinical notes (phase 3) --------------------------------------------------------------

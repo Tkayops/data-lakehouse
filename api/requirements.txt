@@ -7,3 +7,9 @@ aiokafka==0.15.0
 redis==8.1.0
 pydantic-settings==2.16.2
 prometheus-client==0.26.0
+# Readmission risk: the model is loaded from MLflow (same versions as the workbench that trains it).
+numpy==2.5.4
+pandas==3.1.0
+scikit-learn==1.9.1
+skops==0.16.0
+mlflow-skinny==3.17.2

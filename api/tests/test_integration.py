@@ -300,3 +300,55 @@ def test_fhir_content_search_and_read_of_notes():
     cap = get("/fhir/metadata").json()
     params = next(x for x in cap["rest"][0]["resource"] if x["type"] == "DocumentReference")["searchParam"]
     assert any(p["name"] == "_content" for p in params)
+
+
+# Readmission risk (pilot week 3) ---------------------------------------------------------------------------
+def post(path, role=None, purpose=None, **claims):
+    headers = {"Authorization": f"Bearer {token(role, **claims)}"} if role else {}
+    if purpose:
+        headers["X-Purpose-Of-Use"] = purpose
+    return httpx.post(API + path, headers=headers, timeout=120)
+
+
+def _scoreable_stay(facility="F001"):
+    return sql("""SELECT a.encounter_id FROM clinical_inpatient.admission a JOIN core.patient p ON p.patient_id = a.patient_id
+                   WHERE a.facility_id = $1 AND a.status <> 'cancelled' AND a.discharged_at IS NOT NULL
+                     AND coalesce(a.discharge_disposition, '') NOT IN ('deceased', 'transferred')
+                     AND a.confidentiality = 'N' AND cardinality(a.sensitivity) = 0
+                     AND p.confidentiality = 'N' AND cardinality(p.sensitivity) = 0
+                   ORDER BY a.discharged_at DESC LIMIT 1""", facility)[0]["encounter_id"]
+
+
+def test_readmission_risk_scores_stores_and_reads_back():
+    enc = _scoreable_stay().replace(":", ".")
+    r = post(f"/fhir/Encounter/{enc}/$readmission-risk", purpose="TREAT", **CLIN)
+    if r.status_code == 503:
+        pytest.skip(f"no model available: {r.json()['issue'][0]['diagnostics']}")
+    assert r.status_code == 201, r.text
+    ra = r.json()
+    assert ra["resourceType"] == "RiskAssessment" and ra["encounter"]["reference"] == f"Encounter/{enc}"
+    assert 0 <= ra["prediction"][0]["probabilityDecimal"] <= 1
+    assert ra["prediction"][0]["qualitativeRisk"]["coding"][0]["code"] in ("high", "low")
+    assert ra["status"] == "final" or ra["note"]  # an unapproved model always says so
+    found = get(f"/fhir/RiskAssessment?encounter=Encounter/{enc}", purpose="TREAT", **CLIN).json()
+    assert ra["id"] in {e["resource"]["id"] for e in found["entry"]}
+    assert get(f"/fhir/RiskAssessment/{ra['id']}", purpose="TREAT", **CLIN).status_code == 200
+    # another facility's clinician sees neither the stay nor its assessment
+    other = dict(role="clinician", facility_ids=["F002"], clearance="R")
+    assert post(f"/fhir/Encounter/{enc}/$readmission-risk", purpose="TREAT", **other).status_code == 404
+    assert get(f"/fhir/RiskAssessment/{ra['id']}", purpose="TREAT", **other).status_code == 404
+
+
+def test_readmission_risk_is_for_care_only():
+    enc = _scoreable_stay().replace(":", ".")
+    path = f"/fhir/Encounter/{enc}/$readmission-risk"
+    assert post(path, role="claims_officer", purpose="HPAYMT", facility_ids=["F001"]).status_code == 403
+    assert post(path, role="data_scientist", purpose="TREAT").status_code == 403
+    assert post(path, role="data_scientist", purpose="HRESCH").status_code == 403
+    assert post(path, purpose="TREAT").status_code == 401  # no token
+    open_stay = sql("""SELECT encounter_id FROM clinical_inpatient.admission WHERE facility_id = 'F001'
+                         AND discharged_at IS NULL AND status <> 'cancelled' AND confidentiality = 'N'
+                         AND cardinality(sensitivity) = 0 LIMIT 1""")
+    if open_stay:
+        r = post(f"/fhir/Encounter/{open_stay[0]['encounter_id'].replace(':', '.')}/$readmission-risk", purpose="TREAT", **CLIN)
+        assert r.status_code == 422, r.text

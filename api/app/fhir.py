@@ -526,6 +526,31 @@ _LOCATION_SQL = """(SELECT w.facility_id || '-' || w.ward AS id, NULL::text AS p
                       FROM operations.ward w)"""
 
 
+# Readmission risk (pilot week 3) ------------------------------------------------------------------------------
+_RISK_SQL = """(SELECT r.assessment_id AS id, r.*, a.confidentiality, a.sensitivity
+                  FROM serving.risk_assessment r JOIN clinical_inpatient.admission a ON a.encounter_id = r.encounter_id)"""
+RISK_PROBABILITY = "http://terminology.hl7.org/CodeSystem/risk-probability"
+
+
+def map_risk_assessment(r, mask):
+    approved = r["model_approved"]
+    return _clean({
+        "resourceType": "RiskAssessment", "id": fid(r["id"]), **_labels_and_refs(r, mask),
+        "status": "final" if approved else "preliminary",
+        "method": {"text": f"{r['model_name']} version {r['model_version']}"},
+        "code": {"text": "30-day readmission risk at discharge"},
+        "occurrenceDateTime": _iso(r["created_at"]),
+        "prediction": [{
+            "outcome": {"text": "Unplanned readmission within 30 days of discharge"},
+            "probabilityDecimal": float(round(r["score"], 4)),
+            "qualitativeRisk": {"coding": [{"system": RISK_PROBABILITY, "code": "high" if r["flagged"] else "low"}],
+                                "text": f"{'At or above' if r['flagged'] else 'Below'} the follow-up threshold "
+                                        f"{float(r['threshold']):.3f}"},
+        }],
+        "note": [{"text": "Model version not approved for use: test result only, not for care decisions."}] if not approved else None,
+    })
+
+
 FHIR_TYPES: dict[str, FhirType] = {
     "Patient": FhirType("Patient", lambda p: "(SELECT patient_id AS id, * FROM core.patient)", lambda p: ["core"], map_patient,
                         {"_id": "id"}, None),
@@ -555,6 +580,8 @@ FHIR_TYPES: dict[str, FhirType] = {
                                  ("issued", "issued_at")),
     "DocumentReference": FhirType("DocumentReference", lambda p: _DOCUMENT_SQL, lambda p: ["diagnostics"], map_document_reference,
                                   {"_id": "id", "patient": "patient_id", "encounter": "encounter_id"}, ("date", "created_at")),
+    "RiskAssessment": FhirType("RiskAssessment", lambda p: _RISK_SQL, lambda p: ["clinical_inpatient"], map_risk_assessment,
+                               {"_id": "id", "patient": "patient_id", "encounter": "encounter_id"}, ("date", "created_at")),
     "Procedure": FhirType("Procedure", lambda p: _PROCEDURE_SQL, lambda p: ["clinical_inpatient"], map_procedure,
                           {"_id": "id", "patient": "patient_id", "encounter": "encounter_id", "code": "procedure_code"},
                           ("date", "performed_start")),

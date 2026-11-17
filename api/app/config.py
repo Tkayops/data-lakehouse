@@ -22,6 +22,10 @@ class Settings(BaseSettings):
     consent_cache_ttl_s: int = 60
     kpi_cache_ttl_s: int = 60
     catalogue_refresh_s: int = 300
+    # Readmission risk (app/prediction.py). MLflow credentials come from MLFLOW_TRACKING_USERNAME/PASSWORD.
+    mlflow_tracking_uri: str | None = None
+    prediction_allow_candidate: bool = False  # dev only: score with the unapproved candidate when nothing is approved
+    model_refresh_s: int = 300
 
 
 @lru_cache

@@ -176,6 +176,14 @@ services:
       DEV_JWT_SECRET: ${DEV_JWT_SECRET}
       OIDC_ISSUER: ${HDW_KEYCLOAK_PUBLIC_URL:-http://localhost:8080}/realms/hdw
       OIDC_JWKS_URL: http://keycloak:8080/realms/hdw/protocol/openid-connect/certs
+      # Readmission risk: the model comes from MLflow (ml profile), signed in as `api`, which can only read.
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      MLFLOW_TRACKING_USERNAME: api
+      MLFLOW_TRACKING_PASSWORD: ${MLFLOW_API_PASSWORD:-}
+      MLFLOW_DISABLE_TELEMETRY: "true"
+      MLFLOW_ENABLE_PROXY_MULTIPART_DOWNLOAD: "false"
+      # Dev only: score with the newest unapproved candidate when no version is approved (results say so).
+      PREDICTION_ALLOW_CANDIDATE: ${HDW_PREDICTION_ALLOW_CANDIDATE:-false}
     ports: ["127.0.0.1:8000:8000"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
