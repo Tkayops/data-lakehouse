@@ -79,12 +79,19 @@ curl -s -H "Authorization: Bearer $TOKEN" -H "X-Purpose-Of-Use: TREAT" \
 
 Interactive API docs are at http://localhost:8000/docs.
 
-To search clinical notes with the same token (phase 3):
+To search clinical notes with the same token (phase 3), with highlighted snippets or as standard FHIR:
 
 ```bash
 curl -s -H "Authorization: Bearer $TOKEN" -H "X-Purpose-Of-Use: TREAT" \
   "http://localhost:8000/api/v1/notes/search?q=malaria&_count=5"
 ```
+
+```bash
+curl -s -H "Authorization: Bearer $TOKEN" -H "X-Purpose-Of-Use: TREAT" \
+  "http://localhost:8000/fhir/DocumentReference?_content=malaria&_count=5"
+```
+
+In dev mode the API accepts these local test tokens and Keycloak tokens; with `HDW_AUTH_MODE=oidc` only Keycloak tokens.
 
 ### 5. Keep it updating (optional)
 
@@ -104,10 +111,10 @@ Add profiles to the `up` command to start more. Every address binds to `localhos
 |---|---|---|---|
 | `orchestration` | Airflow | http://localhost:8082 | `admin`, `AIRFLOW_ADMIN_PASSWORD` |
 | `monitoring` | Prometheus, Grafana, exporters | http://localhost:3000 | `admin`, `GRAFANA_ADMIN_PASSWORD` |
-| `identity` | Keycloak, APISIX gateway | http://localhost:8080 (gateway on :9080) | `admin`, `KEYCLOAK_ADMIN_PASSWORD`; test users in `identity/keycloak/dev-users.env` |
+| `identity` | Keycloak, APISIX gateway; `keycloak-sync` adds anything newer in `hdw-realm.json` to an existing realm | http://localhost:8080 (gateway on :9080) | `admin`, `KEYCLOAK_ADMIN_PASSWORD`; test users in `identity/keycloak/dev-users.env` |
 | `bi` (needs `identity`) | Superset: Health Overview, Costs and Insurance, Clinical Services, Pharmacy, Operations | http://localhost:8088 | A Keycloak test user (`dev.data_engineer` is the Superset admin) |
-| `ml` | MLflow, JupyterHub | http://localhost:5000, http://localhost:8888 | JupyterHub: `scientist`, `JUPYTERHUB_DEV_PASSWORD` |
-| `exchange` (needs `identity` for the gateway) | HAPI FHIR exchange server | http://localhost:8090 (local, no sign-in); partners: http://localhost:9080/exchange/fhir | Partners: a Keycloak token with the role `partner` |
+| `ml` | MLflow (with sign-in), JupyterHub | http://localhost:5000, http://localhost:8888 | MLflow: `admin`, `MLFLOW_ADMIN_PASSWORD` (also `approver`, `trainer`, `scientist`). JupyterHub: `scientist`, `JUPYTERHUB_DEV_PASSWORD`; or Keycloak with `HDW_JUPYTERHUB_AUTH_MODE=oidc` (role `data_scientist`) |
+| `exchange` (needs `identity` for the gateway) | HAPI FHIR exchange server (no port of its own) | http://localhost:9080/exchange/fhir (through the gateway) | A Keycloak token with the role `partner` |
 
 For example, everything except BI and identity:
 
@@ -167,7 +174,9 @@ Use the same profiles you started with. Every long-running service restarts by i
 ```bash
 docker compose --profile core --profile tools run --rm restore-drill    # rebuild from backups and compare with live
 docker compose --profile core --profile tools run --rm fhir-validate    # FHIR R4 conformance of API output
-docker compose --profile core --profile exchange run --rm exchange-load # refresh the FHIR exchange server now (Airflow does it hourly)
+docker compose --profile core --profile identity --profile exchange run --rm exchange-load # refresh the exchange server now (Airflow: hourly)
+docker compose --profile identity run --rm keycloak-sync                # add new realm settings to a running Keycloak
+scripts/load-omop-vocab.sh /path/to/athena                              # load OMOP vocabularies, then dbt build --selector ml
 docker exec hdw-archiver-1 python verify.py                             # what the raw archive holds
 docker exec hdw-airflow-1 airflow dags trigger hdw_warehouse_build      # run the pipeline now (it also runs every 15 minutes)
 ```
@@ -214,6 +223,13 @@ Phase 3, built and tested 16 Nov 2026:
 - **FHIR exchange:** a HAPI FHIR 8.12 server (profile `exchange`) loaded by `exchange-load`, which reads the Data API as the partner: 2,632 records for the 94 patients who consented to sharing with ORG-HIE1. Airflow refreshes it every hour (`hdw_exchange_refresh`), so records a partner may no longer see are gone within the hour. Partners read it through the gateway (Keycloak token, GET only, role `partner`).
 - **Superset:** four more dashboards (Costs and Insurance, Clinical Services, Pharmacy, Operations) over the 11 newer views; every chart's query checked.
 
+Hardening, built and tested 17 Nov 2026:
+- **Keycloak kept current:** `keycloak-sync` runs after Keycloak on every start and adds whatever `hdw-realm.json` has that the realm lacks; on the existing realm it added 14 scopes, the JupyterHub client and the exchange client. JupyterHub sign-in through Keycloak tested end to end: data scientist in, data engineer in as admin, clinician refused (the test found and fixed a bug that refused everyone).
+- **OMOP vocabularies:** schema `vocab` and `scripts/load-omop-vocab.sh` for the Athena download; the research model maps ICD-10, LOINC and units to standard concepts when loaded (tested with local test concepts, then removed). Not loaded yet: the download needs a free Athena account.
+- **Exchange loader on real credentials:** it signs in as its own Keycloak service client, `hdw-exchange-hie1`, whose service account carries the partner role and organisation.
+- **No unsigned doors:** the exchange server has no published port; MLflow has sign-in. Training signs in as `trainer` and cannot change the production model; only `approver` can copy a version into `readmission_30d_production` and make it `champion` (8 permission checks pass).
+- **FHIR notes search:** `GET /fhir/DocumentReference?_content=...` and reads by id, under the same rules as `/api/v1/notes/search`; the four note kinds pass the HL7 validator with 0 errors. 37 API tests.
+
 Not built in the pilot (planned after it): NiFi for sources without change-data-capture, OpenBao, OpenSearch, Kubernetes manifests and failover, Alertmanager routing, and the bulk export endpoint.
 
 ## Before production
@@ -222,4 +238,5 @@ Not built in the pilot (planned after it): NiFi for sources without change-data-
 - Run 3 Kafka brokers with replication factor 3 and `min.insync.replicas=2`.
 - Set `AUTH_MODE=oidc` on the API, and run OPA as a sidecar in each API pod.
 - Keep secrets in OpenBao instead of `.env`. Turn off Keycloak direct-access grants and delete the dev users.
+- Put MLflow behind Keycloak (oauth2-proxy) instead of its own passwords, and give each notebook user their own MLflow login.
 - Enable pgAudit and TLS everywhere, and add column encryption for national IDs.

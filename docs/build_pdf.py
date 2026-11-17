@@ -25,7 +25,7 @@ from reportlab.platypus.tableofcontents import TableOfContents
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "docs" / "Data-Lakehouse-Documentation.pdf"
-VERSION, DATE = "1.4", "16 November 2026"
+VERSION, DATE = "1.5", "17 November 2026"
 
 # Fonts and palette -------------------------------------------------------------------------------
 FONTS = pathlib.Path("/usr/share/fonts/truetype/noto")
@@ -328,7 +328,7 @@ story += [P("The data lakehouse brings the hospital's domains together in two ti
             "notebook workbench, a model registry and the first model. The data map from the planning whiteboard is built: itemised "
             "costs, insurance benefits, investigations, procedures and theatre, pharmacy, and hospital operations. Phase 3 is "
             "built too: a FHIR exchange server for partners, the OMOP research model and search over clinical notes. 118 policy "
-            "tests, 371 data tests and 34 API tests pass.", "lead")]
+            "tests, 372 data tests and 37 API tests pass.", "lead")]
 story += bullets([
     "**What it does:** pulls data from existing systems through change-data-capture (and, planned, OCR for scanned paper), checks it, publishes it in one transaction, "
     "and serves it through a FHIR R4 API and dashboards. Access follows roles, purpose of use, patient consent and sensitivity labels.",
@@ -403,7 +403,7 @@ story += [table([["Layer", "Choice", "Licence", "Status"],
                  ["API gateway", "Apache APISIX 3.19 (standalone)", "Apache-2.0", "Configured, tested"],
                  ["Dashboards", "Apache Superset 6.1", "Apache-2.0", "Built; 5 dashboards, every chart's query verified"],
                  ["FHIR exchange", "HAPI FHIR 8.12 JPA server on PostgreSQL", "Apache-2.0", "Built, tested"],
-                 ["Research model", "OMOP CDM 5.4, built by dbt", "Apache-2.0", "Built, tested; vocabulary not yet loaded"],
+                 ["Research model", "OMOP CDM 5.4, built by dbt; OMOP vocabularies", "Apache-2.0", "Built, tested; vocabulary loader ready, Athena download pending"],
                  ["Notes search", "PostgreSQL full-text search behind the Data API", "PostgreSQL", "Built, tested"],
                  ["Orchestration", "Apache Airflow 3.3", "Apache-2.0", "Built, tested"],
                  ["Ingestion without CDC", "Apache NiFi 2", "Apache-2.0", "Planned"],
@@ -412,7 +412,7 @@ story += [table([["Layer", "Choice", "Licence", "Status"],
                  ["Backups", "Barman Cloud to object storage (CloudNativePG in production)", "GPL-3.0 / Apache-2.0", "Built, restore drill passed"],
                  ["FHIR validation", "HL7 FHIR validator (HAPI 7.0.2)", "Apache-2.0", "Built, tested"],
                  ["Monitoring", "Prometheus, Grafana, postgres and Kafka exporters", "Apache-2.0 / AGPL-3.0", "Built, tested"],
-                 ["Notebooks", "JupyterHub 5.4 (one container, Keycloak sign-in)", "BSD-3", "Built, tested (dev sign-in)"],
+                 ["Notebooks", "JupyterHub 5.4 (one container, Keycloak sign-in)", "BSD-3", "Built, tested (dev and Keycloak sign-in)"],
                  ["Experiments and model registry", "MLflow 3.17", "Apache-2.0", "Built, tested"],
                  ["ML libraries", "scikit-learn 1.9, pandas 3.1; models saved with skops", "BSD-3 / MIT", "Built, tested"],
                  ["Drift monitoring", "Evidently", "Apache-2.0", "Pilot week 3"],
@@ -679,8 +679,10 @@ story += [P("Readmissions in the synthetic data are close to random, so chance-l
 story += H2("Model approval")
 story += [P("Training registers each version as `candidate` with approval status pending. A version is used only after a named "
             "person makes it `champion` with `approve.py`, which records who, when and why. It refuses versions that are not "
-            "pending and versions trained on synthetic data, and both refusals were tested. MLflow has no sign-in in the pilot, "
-            "so approval is an agreed procedure until MLflow sits behind Keycloak.")]
+            "pending and versions trained on synthetic data, and both refusals were tested. MLflow has sign-in, and the "
+            "separation is enforced: training signs in as `trainer` and registers candidates in `readmission_30d`; only "
+            "`approver` can change `readmission_30d_production`, where an approved version is copied as `champion`. Eight "
+            "permission checks pass, including the trainer being refused every change to the production model.")]
 story += H2("Platform: pilot and after")
 story += [table([["Need", "In the pilot", "After the pilot"],
                  ["Notebooks", "JupyterHub (built)", "Same, per-user database credentials from OpenBao"],
@@ -700,9 +702,11 @@ story += [P("Phase 3 shares records with partner organisations, gives researcher
 story += H2("FHIR exchange server")
 story += [P("A HAPI FHIR 8.12 server holds the records a partner may receive. A loader reads the Data API as that partner with "
             "purpose TREAT, so policy, consent, labels and row-level security decide what is copied, and every read is audited. "
-            "Airflow runs it every hour: new consents add records, and a withdrawn consent or a new label removes them within the "
+            "The loader signs in as its own Keycloak service client, whose service account carries the partner role and "
+            "organisation. Airflow runs it every hour: new consents add records, and a withdrawn consent or a new label removes them within the "
             "hour. Partners read it through APISIX at `/exchange/fhir` with a Keycloak token carrying the `partner` role; only GET "
-            "is allowed. On the demo data it holds 2,632 records for the 94 patients who consented to sharing with ORG-HIE1.")]
+            "is allowed. The server publishes no port of its own. On the demo data it holds 2,632 records for the 94 patients who "
+            "consented to sharing with ORG-HIE1.")]
 story += H2("OMOP research model")
 story += [P("Nine OMOP CDM 5.4 tables in schema `omop`, built with the ML zone after every publish and read by data scientists. "
             "On the demo data: 1,566 people, 5,214 visits, 5,486 conditions, 12,267 measurements, 4,827 drug exposures and 349 procedures.")]
@@ -710,14 +714,16 @@ story += [table([["Rule", "How"],
                  ["No identifiers", "Research IDs; OMOP IDs are hashes; visit IDs come from the keyed stay key"],
                  ["Dates hidden, intervals kept", "Every date of one patient moves by the same keyed offset of up to 183 days; age 90 and over shown as 90"],
                  ["Left out", "Patients who refused research; anything labelled or restricted; sensitive diagnosis codes; all free text"],
-                 ["Codes", "ICD-10, LOINC and ATC kept as source values; standard concepts once the OMOP vocabularies are loaded from Athena"]],
+                 ["Codes", "ICD-10, LOINC and ATC kept as source values; mapped to standard concepts through the OMOP vocabularies "
+                  "(schema `vocab`, loaded from the Athena download by `scripts/load-omop-vocab.sh`; mapping tested, vocabularies not yet loaded)"]],
                 [0.28, 0.72], bold_first=True)]
 story += H2("Search over clinical notes")
 story += [P("`GET /api/v1/notes/search` searches discharge summaries, admission and visit notes, and report conclusions, ranked "
             "and with highlighted snippets (PostgreSQL full-text search). It is authorised as a FHIR DocumentReference search, so "
             "clinicians and partners can use it; row-level security limits results to the caller's facility, consent and labels. "
             "Roles whose access masks free text (coded, masked, de-identified) are refused, because matching on hidden text "
-            "would reveal it.")]
+            "would reveal it. The same search is the standard FHIR `GET /fhir/DocumentReference?_content=...`, with each note "
+            "readable by id as a DocumentReference; the four note kinds pass the HL7 validator with 0 errors.")]
 
 # 12 Environments
 story += H1("Environments and deployment")
@@ -800,8 +806,8 @@ story += [table([["Suite", "Tests", "Covers", "Result"],
                  ["OPA policy tests", "118", "Every role, purpose, scope form, consent, break-glass, labels, masks, malformed input, the new domains", "All pass"],
                  ["dbt data tests", "319", "Keys, foreign keys across domains, allowed values, code sets, mart grain; every itemised invoice adds up to its total", "All pass"],
                  ["Whiteboard data, end to end", "5", "Labelled HIV tests and antiretrovirals hidden without the label and shown with it; finance sees charges but not lab rows; claims officers see approvers, finance analysts do not; operations closed to claims officers", "All pass"],
-                 ["API unit tests", "8", "Masking, FHIR mapping, de-identification, date search, fail-closed context", "All pass"],
-                 ["API integration tests", "26", "All roles end to end, consent and break-glass audit, paging, injection, catalogue, database fail-closed, every new FHIR type, HIV labels on tests and medicines, KPI areas, notes search", "All pass"],
+                 ["API unit tests", "10", "Masking, FHIR mapping, de-identification, date search, fail-closed context, which tokens each mode accepts", "All pass"],
+                 ["API integration tests", "27", "All roles end to end, consent and break-glass audit, paging, injection, catalogue, database fail-closed, every new FHIR type, HIV labels on tests and medicines, KPI areas, notes search", "All pass"],
                  ["Pipeline change test", "3", "Insert, update and delete in the source reach the lakehouse", "All pass"],
                  ["Publish safety test", "1", "One bad row blocks the whole publish; the next clean run publishes", "Pass"],
                  ["Gateway test", "4", "Keycloak token accepted; no token and forged token rejected; public metadata", "All pass"],
@@ -811,8 +817,12 @@ story += [table([["Suite", "Tests", "Covers", "Result"],
                  ["Alert rule tests", "9", "promtool unit tests for staleness, break-glass, audit failures, error rate, lag, denials", "All pass"],
                  ["Airflow runs", "2 DAGs", "15-minute build publishes, then rebuilds the ML zone; nightly reconciliation 6 of 6 checks pass", "All pass"],
                  ["ML zone data tests", "16", "No identifier columns; no refused or restricted patient; keys, labels and features in range", "All pass"],
-                 ["OMOP data tests", "36", "Keys and links between OMOP tables; no refused, restricted or labelled patient; no identifiers, free text or sensitive codes; dates shifted, the same shift within a patient", "All pass"],
+                 ["OMOP data tests", "37", "Keys and links between OMOP tables; no refused, restricted or labelled patient; no identifiers, free text or sensitive codes; dates shifted, the same shift within a patient", "All pass"],
                  ["Exchange server", "6", "Partner reads the consented records through the gateway; clinician refused; writes and deletes refused; a record the partner may not see is removed on the next load; hourly Airflow refresh", "All pass"],
+                 ["Keycloak sync", "2 runs", "Added 14 scopes, the JupyterHub and exchange clients to the existing realm; a second run changed nothing", "Pass"],
+                 ["JupyterHub Keycloak sign-in", "3", "Data scientist in, data engineer in as admin, clinician refused", "All pass"],
+                 ["MLflow permissions", "8", "Anonymous refused; scientist reads and runs own experiments; trainer refused every change to the production model", "All pass"],
+                 ["OMOP vocabulary mapping", "1", "Local test concepts: ICD-10 mapped through Maps to, LOINC and units directly, ATC as source concept; loader read Athena-format files", "Pass"],
                  ["Superset charts", "41", "Every chart's query, as the read-only BI login", "All return data"],
                  ["Workbench end to end", "1", "Sign-in, example notebook in a real kernel, 5 identifiable schemas refused, 7 services unreachable", "Pass"],
                  ["Model training", "2 runs", "Same data and settings give identical results; model reloads from the registry and scores", "Pass"],
@@ -870,6 +880,9 @@ story += [P("**Status, 7 November 2026:** every Stream A item is built and teste
             "source (waiting for access) and the security checklist. Stream B weeks 1 and 2 are built and tested on synthetic "
             "data: ML schema, JupyterHub, MLflow, readmission model with accuracy by group and a model card. Next in Stream B: "
             "the prediction endpoint, FHIR RiskAssessment and the Evidently drift report; then retraining on real data. "
+            "**17 November 2026:** hardening: Keycloak kept in step with the realm file, JupyterHub sign-in through "
+            "Keycloak tested, MLflow sign-in with separate trainer and approver, the exchange loader on its own Keycloak "
+            "client, OMOP vocabulary loading, and FHIR `_content` search over notes. "
             "**16 November 2026:** phase 3 is built (FHIR exchange server, OMOP research model, notes search), with four more "
             "Superset dashboards. The data map from the planning whiteboard is built in four stages: costs and "
             "insurance, investigations and theatre, pharmacy, and operations.")]
@@ -940,7 +953,10 @@ story += [table([["Variable", "Used by", "Purpose"],
                  ["KEYCLOAK_*, SUPERSET_*, AIRFLOW_*", "identity, bi, orchestration", "Admin, database and OAuth secrets for those services"],
                  ["MLFLOW_DB_PASSWORD, HDW_S3_MLFLOW_*", "mlflow", "MLflow's metadata database login and its bucket-limited storage key"],
                  ["JUPYTERHUB_DEV_PASSWORD, JUPYTERHUB_OAUTH_CLIENT_SECRET", "jupyterhub", "Dev sign-in password; Keycloak client secret for oidc mode"],
-                 ["HAPI_DB_PASSWORD, HDW_EXCHANGE_PARTNER_ORG", "fhir-exchange, exchange-load", "Exchange server's database login; the partner whose view is copied"]],
+                 ["HAPI_DB_PASSWORD, HDW_EXCHANGE_PARTNER_ORG", "fhir-exchange, exchange-load", "Exchange server's database login; the partner whose view is copied"],
+                 ["HDW_EXCHANGE_CLIENT_SECRET", "keycloak, exchange-load, airflow", "Secret of the exchange loader's Keycloak service client"],
+                 ["MLFLOW_ADMIN / TRAINER / APPROVER / SCIENTIST_PASSWORD, MLFLOW_SECRET_KEY", "mlflow, ml jobs, jupyterhub", "MLflow sign-in: one login per role; the key signs sessions"],
+                 ["HDW_JUPYTERHUB_AUTH_MODE", "jupyterhub", "dev (one local account) or oidc (Keycloak); defaults to HDW_AUTH_MODE"]],
                 [0.4, 0.22, 0.38], bold_first=True),
           P("All values are generated by `scripts/init-env.sh` into `.env`, which is never committed. In production, OpenBao supplies them.", "small")]
 

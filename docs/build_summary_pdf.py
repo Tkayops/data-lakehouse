@@ -21,7 +21,7 @@ from reportlab.platypus import (BaseDocTemplate, Frame, HRFlowable, KeepTogether
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "docs" / "Data-Lakehouse-Summary.pdf"
-VERSION, DATE = "1.4", "16 November 2026"
+VERSION, DATE = "1.5", "17 November 2026"
 
 FONTS = pathlib.Path("/usr/share/fonts/truetype/noto")
 pdfmetrics.registerFont(TTFont("Sans", str(FONTS / "NotoSans-Regular.ttf")))
@@ -209,7 +209,7 @@ story = [NextPageTemplate("later"),
            "records through a FHIR exchange server. Everything is open source.", "lead"),
          tiles([("Phase 1: platform", "Built, tested", "Lakehouse, pipeline, policy, API, dashboards, backups, monitoring"),
                 ("Phases 2 and 3", "Built, tested", "ML zone and first model; FHIR exchange, OMOP research model, notes search"),
-                ("Automated tests", "All pass", "118 policy · 371 data · 34 API · 800 FHIR resources, 0 errors"),
+                ("Automated tests", "All pass", "118 policy · 372 data · 37 API · 800 FHIR resources, 0 errors"),
                 ("Server cost", "$400 per month", "One cloud server runs every service; no licence fees")]),
          *H2("How data flows"),
          flow_drawing(),
@@ -258,8 +258,8 @@ page2 = [*H2("Added from the planning whiteboard"),
          ]),
          *H2("What testing showed"),
          table([["Area", "Result"],
-                ["Policy and access", "118 OPA tests and 34 API tests pass: every role end to end, consent, break-glass, labels, injection, fail-closed"],
-                ["Data quality", "319 curated-layer tests gate every publish; 52 ML-zone and OMOP tests check de-identification"],
+                ["Policy and access", "118 OPA tests and 37 API tests pass: every role end to end, consent, break-glass, labels, injection, fail-closed"],
+                ["Data quality", "319 curated-layer tests gate every publish; 53 ML-zone and OMOP tests check de-identification"],
                 ["Phase 3", "Partner sees only consented records, others refused, withdrawals removed within the hour; notes search refused where text is masked"],
                 ["Standards", "800 FHIR R4 resources of 17 types validated with 0 errors; a deliberately broken resource is rejected"],
                 ["Recovery", "Restore drill matches live; raw archive matches Kafka; full recovery after a real reboot"],
