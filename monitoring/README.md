@@ -4,18 +4,22 @@ Prometheus, Grafana and two exporters, in the compose profile `monitoring` (`com
 
 | Path | What it is |
 |---|---|
-| `prometheus/prometheus.yml` | Scrape targets: Prometheus, Data API (`api:8000/metrics`), postgres-exporter, kafka-exporter. Every 30 s. |
+| `prometheus/prometheus.yml` | Scrape targets: Prometheus, Data API (`api:8000/metrics`), postgres-exporter, sql-exporter, kafka-exporter. Every 30 s. |
 | `prometheus/rules/hdw.rules.yml` | Alert rules (below). `hdw.rules.test.yml` holds their unit tests. |
-| `postgres-exporter/queries.yaml` | The custom `hdw_*` SQL metrics, run as the read-only login `hdw_monitor`. |
+| `sql-exporter/` | The custom `hdw_*` SQL metrics (sql_exporter), run as the read-only login `hdw_monitor`. |
+| `alertmanager/start.sh` | Alertmanager: emails every alert (`HDW_ALERT_*` in `.env`). |
 | `grafana/provisioning/` | Datasource (uid `hdw-prometheus`) and the dashboard provider (folder "HDW"). |
 | `grafana/dashboards/hdw-operations.json` | The "HDW Operations" dashboard. |
 
 | Service | Image | Host port |
 |---|---|---|
-| prometheus | prom/prometheus:v3.5.0 (15-day retention) | 9090 |
-| grafana | grafana/grafana:12.1.0 | 3000 |
-| postgres-exporter | prometheuscommunity/postgres-exporter:v0.17.1 | — (internal 9187) |
-| kafka-exporter | danielqsj/kafka-exporter:v1.9.0 | — (internal 9308) |
+| prometheus | prom/prometheus:v3.15.1 (15-day retention) | 9090 |
+| grafana | grafana/grafana:12.4.14 | 3000 |
+| postgres-exporter | prometheuscommunity/postgres-exporter:v0.20.1 | — (internal 9187) |
+| sql-exporter | burningalchemist/sql_exporter:0.24.12 | — (internal 9399) |
+| alertmanager | prom/alertmanager:v0.34.2 | 9093 |
+| mailpit (laptop only) | axllent/mailpit:v1.33.0 | 8025 |
+| kafka-exporter | danielqsj/kafka-exporter:v1.11.0 | — (internal 9308) |
 
 Host ports bind to `${HDW_BIND_ADDR:-127.0.0.1}`. Memory limits add up to about 1.1 GB (Prometheus and Grafana 512 MB each, the exporters 64 MB each). Actual use is usually well below that.
 
@@ -48,11 +52,11 @@ The Grafana admin password is applied only the first time Grafana creates its da
 
   Anonymous access and sign-up are off. The dashboard is provisioned from this repo: edit the JSON here, because changes made in the UI cannot be saved. Grafana re-reads the file every 60 s.
 - **Prometheus:** http://localhost:9090/alerts shows alert states, and http://localhost:9090/targets shows scrape health. Prometheus has no login, so keep it bound to localhost.
-- **Raw exporter output** (not published on the host): `docker compose exec prometheus wget -qO- http://postgres-exporter:9187/metrics | grep '^hdw_'`
+- **Raw exporter output** (not published on the host): `docker compose exec prometheus wget -qO- http://sql-exporter:9399/metrics | grep '^hdw_'`
 
 ## Metrics
 
-Custom SQL metrics come from postgres-exporter's `--extend.query-path` (deprecated upstream but still supported in v0.17.1). They report only counts and ages, never row contents. Each has the label `server="warehouse:5432"`.
+Custom SQL metrics come from sql_exporter (`sql-exporter/hdw.collector.yml`; postgres-exporter dropped custom queries after 0.17). They report only counts and ages, never row contents. The connection string comes from the environment, never a file or the command line.
 
 | Metric | Source |
 |---|---|
@@ -85,7 +89,7 @@ Severity `critical` means act now. `warning` means act today. The `component` la
 | KafkaConsumerLag | warning | A sink is more than 10,000 messages behind (10 min). | `curl -s localhost:8083/connectors/sink-staging/status` (or `sink-audit`). If a task is FAILED, read its trace and restart it (`POST /connectors/<name>/tasks/0/restart`). Check the warehouse for locks or slow writes. |
 | BreakGlassUsed | warning | A clinician used emergency access (ETREAT) to override a consent denial. | Compliance reviews each use: `SELECT recorded_at, subject_id, patient_id, purpose, reasons FROM audit.audit_event WHERE alerts LIKE '%break_glass%' AND recorded_at > now() - interval '1 day'`. Confirm the emergency was documented. |
 | ManyAccessDenials | warning | More than 50 denied requests in 15 min. | `SELECT subject_id, client_ip, count(*) FROM audit.audit_event WHERE outcome = 'denied' AND recorded_at > now() - interval '15 minutes' GROUP BY 1, 2 ORDER BY 3 DESC`. If it is one user or IP, tell security and consider disabling the account in Keycloak. If it is many users, suspect a recent policy or role change. |
-| MonitoringGap | warning | An exporter is down, or a warehouse metric query fails, for 10 min. The alerts above may be silent. | Check http://localhost:9090/targets and `docker compose logs postgres-exporter`: "permission denied" means a grant from migration `010_monitoring_role.sql` is missing. If kafka-exporter keeps restarting, Kafka is unreachable. |
+| MonitoringGap | warning | An exporter is down, or a warehouse metric query fails, for 10 min. The alerts above may be silent. | Check http://localhost:9090/targets and `docker compose logs sql-exporter` (or postgres-exporter): "permission denied" means a grant from migration `010_monitoring_role.sql` is missing. If kafka-exporter keeps restarting, Kafka is unreachable. |
 
 ## Not included (production steps)
 

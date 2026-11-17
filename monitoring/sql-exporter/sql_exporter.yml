@@ -1,0 +1,15 @@
+# sql_exporter for the HDW warehouse metrics (hdw_*). The connection comes from SQLEXPORTER_TARGET_DSN (compose),
+# so no password is in this file or on the command line. Login hdw_monitor: pg_monitor plus SELECT on
+# audit.provenance, audit.pipeline_run and audit.dq_result; audit_event only through count functions.
+# Only counts and ages leave the database, never row contents.
+global:
+  scrape_timeout: 10s
+  scrape_timeout_offset: 500ms
+  min_interval: 0s
+  max_connections: 2
+  max_idle_connections: 1
+target:
+  data_source_name: "postgres://set-by-SQLEXPORTER_TARGET_DSN"
+  collectors: [hdw]
+collector_files:
+  - "/etc/sql_exporter/*.collector.yml"

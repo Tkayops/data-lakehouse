@@ -167,9 +167,13 @@ groups:
       # depends on it (pg_up and the hdw_* metrics simply disappear).
       - alert: MonitoringGap
         expr: |
-          up{job=~"postgres-exporter|kafka-exporter"} == 0
+          up{job=~"postgres-exporter|sql-exporter|kafka-exporter"} == 0
             or pg_exporter_last_scrape_error == 1
             or absent(hdw_last_publish_age_seconds)
+            or absent(hdw_last_backup_age_seconds)
+            or absent(hdw_dq_failures_24h)
+            or absent(hdw_break_glass_15m)
+            or absent(hdw_audit_events_15m)
         for: 10m
         labels:
           severity: warning

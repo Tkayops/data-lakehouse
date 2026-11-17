@@ -121,22 +121,18 @@ services:
     networks: [hdw]
 
   postgres-exporter:
-    # Held at v0.17.1: later versions dropped --extend.query-path, which the hdw_* metrics behind the pipeline, backup
-    # and data-quality alerts use. Its one critical scan finding (Go runtime) is accepted until those queries move.
-    image: prometheuscommunity/postgres-exporter:v0.17.1
+    # The standard PostgreSQL metrics (pg_up and the built-in collectors). The custom hdw_* metrics come from
+    # sql-exporter below, since postgres-exporter dropped custom queries after 0.17.
+    image: prometheuscommunity/postgres-exporter:v0.20.1
     profiles: [monitoring]
     restart: unless-stopped
     command:
-      # Custom SQL metrics (hdw_*). See monitoring/postgres-exporter/queries.yaml.
-      - --extend.query-path=/etc/postgres-exporter/queries.yaml
       - --log.level=warn
     environment:
       # User and password are passed separately so the exporter URL-encodes the password itself.
-      DATA_SOURCE_URI: warehouse:5432/hdw?sslmode=disable
+      DATA_SOURCE_URI: warehouse:5432/hdw?sslmode=require
       DATA_SOURCE_USER: hdw_monitor
       DATA_SOURCE_PASS: ${HDW_MONITOR_PASSWORD:?run scripts/init-env.sh first (HDW_MONITOR_PASSWORD)}
-    volumes:
-      - ../monitoring/postgres-exporter/queries.yaml:/etc/postgres-exporter/queries.yaml:ro
     mem_limit: 64m
     healthcheck:
       # The landing page, not /metrics: a healthcheck must not run the warehouse queries.
@@ -144,6 +140,20 @@ services:
       interval: 30s
       timeout: 5s
       retries: 5
+    networks: [hdw]
+
+  sql-exporter:
+    # The warehouse metrics behind the alerts (hdw_*): monitoring/sql-exporter. Same login as postgres-exporter;
+    # the connection string comes from the environment, never the command line.
+    image: burningalchemist/sql_exporter:0.24.12
+    profiles: [monitoring]
+    restart: unless-stopped
+    command: ["-config.file=/etc/sql_exporter/sql_exporter.yml"]
+    environment:
+      SQLEXPORTER_TARGET_DSN: postgres://hdw_monitor:${HDW_MONITOR_PASSWORD:?}@warehouse:5432/hdw?sslmode=require
+    volumes:
+      - ../monitoring/sql-exporter:/etc/sql_exporter:ro
+    mem_limit: 64m
     networks: [hdw]
 
   kafka-exporter:

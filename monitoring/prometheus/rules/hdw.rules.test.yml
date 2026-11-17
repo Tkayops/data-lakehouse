@@ -13,7 +13,7 @@ tests:
   - name: PipelineStale fires after 5m over 1800s and resolves after a publish
     interval: 30s
     input_series:
-      - series: 'hdw_last_publish_age_seconds{instance="postgres-exporter:9187",job="postgres-exporter",server="warehouse:5432"}'
+      - series: 'hdw_last_publish_age_seconds{instance="sql-exporter:9399",job="sql-exporter"}'
         values: '1500+30x40 60+30x10'          # 1500s at t=0, +30s per 30s; publish at t=20.5m
     alert_rule_test:
       - eval_time: 5m                          # exactly 1800s: not above the threshold
@@ -28,9 +28,8 @@ tests:
           - exp_labels:
               severity: warning
               component: pipeline
-              instance: postgres-exporter:9187
-              job: postgres-exporter
-              server: warehouse:5432
+              instance: sql-exporter:9399
+              job: sql-exporter
             exp_annotations:
               summary: The warehouse has not been refreshed for more than 30 minutes
               description: >-
@@ -44,9 +43,9 @@ tests:
   - name: PipelineStale and BackupStale fire when nothing was ever recorded (+Inf)
     interval: 30s
     input_series:
-      - series: 'hdw_last_publish_age_seconds{instance="postgres-exporter:9187",job="postgres-exporter",server="warehouse:5432"}'
+      - series: 'hdw_last_publish_age_seconds{instance="sql-exporter:9399",job="sql-exporter"}'
         values: 'Inf+0x20'
-      - series: 'hdw_last_backup_age_seconds{instance="postgres-exporter:9187",job="postgres-exporter",server="warehouse:5432"}'
+      - series: 'hdw_last_backup_age_seconds{instance="sql-exporter:9399",job="sql-exporter"}'
         values: 'Inf+0x20'
     alert_rule_test:
       - eval_time: 6m
@@ -55,9 +54,8 @@ tests:
           - exp_labels:
               severity: warning
               component: pipeline
-              instance: postgres-exporter:9187
-              job: postgres-exporter
-              server: warehouse:5432
+              instance: sql-exporter:9399
+              job: sql-exporter
             exp_annotations:
               summary: The warehouse has not been refreshed for more than 30 minutes
               description: >-
@@ -70,9 +68,8 @@ tests:
           - exp_labels:
               severity: warning
               component: warehouse
-              instance: postgres-exporter:9187
-              job: postgres-exporter
-              server: warehouse:5432
+              instance: sql-exporter:9399
+              job: sql-exporter
             exp_annotations:
               summary: No successful warehouse backup in the last 26 hours
               description: >-
@@ -83,7 +80,7 @@ tests:
   - name: BreakGlassUsed fires immediately and clears
     interval: 30s
     input_series:
-      - series: 'hdw_break_glass_15m{instance="postgres-exporter:9187",job="postgres-exporter",server="warehouse:5432"}'
+      - series: 'hdw_break_glass_15m{instance="sql-exporter:9399",job="sql-exporter"}'
         values: '0 0 0 2 2 0 0 0'
     alert_rule_test:
       - eval_time: 1m
@@ -95,9 +92,8 @@ tests:
           - exp_labels:
               severity: warning
               component: compliance
-              instance: postgres-exporter:9187
-              job: postgres-exporter
-              server: warehouse:5432
+              instance: sql-exporter:9399
+              job: sql-exporter
             exp_annotations:
               summary: Break-glass access was used
               description: >-
@@ -223,9 +219,9 @@ tests:
   - name: ManyAccessDenials uses the denied outcome only
     interval: 30s
     input_series:
-      - series: 'hdw_audit_events_15m{instance="postgres-exporter:9187",job="postgres-exporter",server="warehouse:5432",outcome="success"}'
+      - series: 'hdw_audit_events_15m{instance="sql-exporter:9399",job="sql-exporter",outcome="success"}'
         values: '5000x4'
-      - series: 'hdw_audit_events_15m{instance="postgres-exporter:9187",job="postgres-exporter",server="warehouse:5432",outcome="denied"}'
+      - series: 'hdw_audit_events_15m{instance="sql-exporter:9399",job="sql-exporter",outcome="denied"}'
         values: '10 51 51 51 51'
     alert_rule_test:
       - eval_time: 0s
@@ -237,9 +233,8 @@ tests:
           - exp_labels:
               severity: warning
               component: compliance
-              instance: postgres-exporter:9187
-              job: postgres-exporter
-              server: warehouse:5432
+              instance: sql-exporter:9399
+              job: sql-exporter
               outcome: denied
             exp_annotations:
               summary: Unusually many access denials

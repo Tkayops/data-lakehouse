@@ -1,0 +1,58 @@
+# Warehouse metrics behind the pipeline, backup, data-quality, break-glass and denial alerts and the Grafana dashboard.
+# Moved here from postgres-exporter (which dropped custom queries after 0.17) with the same metric names and labels.
+# "Never happened" is reported as +Inf (not NaN), so the staleness alerts fire on a fresh stack too.
+collector_name: hdw
+min_interval: 30s
+metrics:
+  - metric_name: hdw_last_publish_age_seconds
+    type: gauge
+    help: Seconds since dbt last published to the warehouse (audit.provenance, activity = 'publish'). +Inf if never.
+    values: [age_seconds]
+    query: |
+      SELECT coalesce(extract(epoch FROM now() - max(recorded_at))::float8, 'Infinity'::float8) AS age_seconds
+        FROM audit.provenance
+       WHERE activity = 'publish'
+
+  - metric_name: hdw_last_backup_age_seconds
+    type: gauge
+    help: Seconds since the last successful backup finished (audit.pipeline_run, pipeline = 'backup'). +Inf if never.
+    values: [age_seconds]
+    query: |
+      SELECT coalesce(extract(epoch FROM now() - max(finished_at))::float8, 'Infinity'::float8) AS age_seconds
+        FROM audit.pipeline_run
+       WHERE pipeline = 'backup' AND status = 'success'
+
+  - metric_name: hdw_dq_failures_24h
+    type: gauge
+    help: Data-quality checks with a status other than 'pass' in the last 24 hours (audit.dq_result).
+    values: [failures_24h]
+    query: |
+      SELECT count(*)::float8 AS failures_24h
+        FROM audit.dq_result
+       WHERE status <> 'pass' AND checked_at > now() - interval '24 hours'
+
+  - metric_name: hdw_audit_events_15m
+    type: gauge
+    help: Audit events recorded in the last 15 minutes, by outcome (audit.audit_event). All three outcomes always present.
+    key_labels: [outcome]
+    values: [events_15m]
+    query: |
+      SELECT outcome, events::float8 AS events_15m FROM audit.event_counts('15 minutes')
+
+  - metric_name: hdw_break_glass_15m
+    type: gauge
+    help: Requests in the last 15 minutes where a clinician used break-glass to override a consent denial.
+    values: [break_glass]
+    query: |
+      SELECT audit.break_glass_count('15 minutes')::float8 AS break_glass
+
+  - metric_name: hdw_table_rows
+    type: gauge
+    help: Estimated live rows of key tables (pg_stat_user_tables.n_live_tup, updated by autovacuum and ANALYZE).
+    key_labels: [table]
+    values: [rows]
+    query: |
+      SELECT schemaname || '.' || relname AS "table", n_live_tup::float8 AS "rows"
+        FROM pg_stat_user_tables
+       WHERE (schemaname, relname) IN (('core', 'patient'), ('clinical_inpatient', 'admission'),
+                                       ('clinical_outpatient', 'visit'), ('claims', 'claim'), ('finance', 'invoice'))
