@@ -201,6 +201,8 @@ docker compose --profile core --profile identity --profile exchange run --rm exc
 docker compose --profile identity run --rm keycloak-sync                # add new realm settings to a running Keycloak
 docker compose exec superset python /app/pythonpath/check_charts.py     # run every Superset chart's query
 scripts/load-omop-vocab.sh /path/to/athena                              # load OMOP vocabularies, then dbt build --selector ml
+scripts/add-exchange-partner.sh ORG-XYZ "Name"                          # a new exchange partner: client, secret, partition
+scripts/remove-exchange-partner.sh ORG-XYZ                              # offboard one: partition purged, client deleted
 docker exec hdw-archiver-1 python verify.py                             # what the raw archive holds
 docker exec hdw-airflow-1 airflow dags trigger hdw_warehouse_build      # run the pipeline now (it also runs every 15 minutes)
 ```
@@ -267,8 +269,12 @@ Security build, 17 Nov 2026 (go/no-go items):
 - **TLS:** proxy tested with the certificate verified against the local CA, TLS 1.1 refused, HSTS set. The warehouse accepts TLS in every mode, and the API's connections use it.
 - **pgAudit** (migration 021): direct database sessions audited per login, values never logged.
 - **Alert routing:** Alertmanager emails every alert; tested end to end into Mailpit, the laptop mail catcher (http://localhost:8025).
-- **Image scan and upgrades:** `scripts/scan-images.sh` (Trivy), results in [docs/image-scan.md](docs/image-scan.md). Upgrades (Grafana 12.4.14, Prometheus 3.15.1, SeaweedFS 4.52, kafka-exporter 1.11.0, security updates in the images built here) cut critical findings from 87 to 27; each fixable one left has a reason and a date in the checklist. Every test suite passed again afterwards, and with MLflow down the prediction endpoint now answers 503 in about 2 seconds instead of hanging.
+- **Image scan and upgrades:** `scripts/scan-images.sh` (Trivy), results in [docs/image-scan.md](docs/image-scan.md). Upgrades (Grafana 12.4.14, Prometheus 3.15.1, SeaweedFS 4.52, kafka-exporter 1.11.0, security updates in the images built here) cut critical findings from 87 to 26 (with the exporter move below); each fixable one left has a reason and a date in the checklist. Every test suite passed again afterwards, and with MLflow down the prediction endpoint now answers 503 in about 2 seconds instead of hanging.
 - `scripts/security-check.sh`: 0 FAIL on the laptop.
+
+Laptop items, 17 Nov 2026:
+- **Monitoring:** the warehouse alert metrics (`hdw_*`) now come from sql_exporter 0.24.12 with the same names, so postgres-exporter is upgraded to 0.20.1 (its critical scan finding cleared). Every metric checked in Prometheus; the monitoring-gap alert now also covers a missing metric from any of the five alert queries; rule tests pass.
+- **Exchange partners:** each partner has its own partition on the exchange server, named by its org_id, and the gateway sends every request to the partition of the org_id in the caller's token. `scripts/add-exchange-partner.sh` and `scripts/remove-exchange-partner.sh` onboard and offboard one (Keycloak client and secret, partition; offboarding purges the data). Tested with a temporary second partner: it saw none of the first partner's patients (404 by id, 403 on its partition), then was removed cleanly. The loader now also purges deleted records and earlier versions after every load, so a withdrawn consent leaves no copy in the server's history.
 
 Not built in the pilot (planned after it): NiFi for sources without change-data-capture, OpenBao, OpenSearch, Kubernetes manifests and failover, and the bulk export endpoint.
 

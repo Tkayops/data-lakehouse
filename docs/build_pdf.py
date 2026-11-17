@@ -644,8 +644,8 @@ story += [table([["Requirement", "Control", "Status"],
             "pre-flight refuses dev secrets and plain addresses): one-time codes for every person, no test users or password "
             "grant, Keycloak-only tokens, TLS, database session audit, alert email and the image scan. Left: encrypted "
             "disks and hardening on the real server, and five process items (impact assessment and agreements, access "
-            "review, incident response, staff training). Image upgrades cut the scan's critical findings from 87 to 27; the "
-            "16 fixable ones left wait on newer releases or are accepted, each with a reason and a date. "
+            "review, incident response, staff training). Image upgrades cut the scan's critical findings from 87 to 26; the "
+            "15 fixable ones left wait on newer releases or are accepted, each with a reason and a date. "
             "`scripts/security-check.sh` checks the automatable controls; "
             "`--realdata --live` checks a server.")]
 
@@ -724,13 +724,15 @@ story += [P("Phase 3 shares records with partner organisations, gives researcher
             "search clinical notes. Each reuses the controls already in place: the policy engine, consent, labels, row-level "
             "security and the audit log.", "lead")]
 story += H2("FHIR exchange server")
-story += [P("A HAPI FHIR 8.12 server holds the records a partner may receive. A loader reads the Data API as that partner with "
-            "purpose TREAT, so policy, consent, labels and row-level security decide what is copied, and every read is audited. "
-            "The loader signs in as its own Keycloak service client, whose service account carries the partner role and "
-            "organisation. Airflow runs it every hour: new consents add records, and a withdrawn consent or a new label removes them within the "
-            "hour. Partners read it through APISIX at `/exchange/fhir` with a Keycloak token carrying the `partner` role; only GET "
-            "is allowed. The server publishes no port of its own. On the demo data it holds 2,632 records for the 94 patients who "
-            "consented to sharing with ORG-HIE1.")]
+story += [P("A HAPI FHIR 8.12 server holds the records each partner may receive, one partition per partner, named by its "
+            "organisation. For every partner, a loader reads the Data API as that partner with purpose TREAT, so policy, consent, "
+            "labels and row-level security decide what is copied, and every read is audited. Each partner signs in as its own "
+            "Keycloak service client. Airflow runs it every hour: new consents add records, and a withdrawn consent or a new label "
+            "removes them within the hour, purged from the server's history too. Partners read through APISIX at `/exchange/fhir` "
+            "with a Keycloak token carrying the `partner` role; only GET is allowed, and the gateway sends each request to the "
+            "partition of the organisation in the token, so a partner never reaches another's records. The server publishes no "
+            "port of its own. `scripts/add-exchange-partner.sh` and `remove-exchange-partner.sh` onboard and offboard a partner. "
+            "On the demo data it holds 2,632 records for the 94 patients who consented to sharing with ORG-HIE1.")]
 story += H2("OMOP research model")
 story += [P("Nine OMOP CDM 5.4 tables in schema `omop`, built with the ML zone after every publish and read by data scientists. "
             "On the demo data: 1,566 people, 5,214 visits, 5,486 conditions, 12,267 measurements, 4,827 drug exposures and 349 procedures.")]
@@ -843,12 +845,14 @@ story += [table([["Suite", "Tests", "Covers", "Result"],
                  ["Security check", "36", "30 checks of the repository, compose files, real-data configuration, realm, disks and settings; 6 live probes of every entry point (`--realdata --live` probes the HTTPS ones)", "0 FAIL on the laptop"],
                  ["Real-data realm hardening", "5", "On a copy of the realm: one-time code demanded after the right password; test users deleted and never re-created; password grant refused; service client still works; a second run changes nothing", "All pass"],
                  ["TLS", "5", "Gateway and Keycloak over TLS, certificate verified against the CA; untrusted certificate and TLS 1.1 refused; HSTS; warehouse connections from the API use TLS", "All pass"],
-                 ["Image scan (Trivy)", "28 images", "After the upgrades: 27 critical (from 87) and 1,455 high (from 2,400); every fixable critical left has a reason and a date in the checklist", "Findings open, each explained"],
+                 ["Image scan (Trivy)", "29 images", "After the upgrades: 26 critical (from 87) and 1,428 high (from 2,400); every fixable critical left has a reason and a date in the checklist", "Findings open, each explained"],
                  ["Regression after the upgrades", "11 suites", "Policy, data, ML and OMOP, API, FHIR validation, restore drill from the upgraded object storage, gateway, exchange, Superset charts, alert rules and Grafana, Airflow jobs", "All pass"],
                  ["pgAudit and alert email", "2", "A read through the notebook login is in the audit log with login, application and table; a test alert arrives by email", "All pass"],
                  ["ML zone data tests", "16", "No identifier columns; no refused or restricted patient; keys, labels and features in range", "All pass"],
                  ["OMOP data tests", "37", "Keys and links between OMOP tables; no refused, restricted or labelled patient; no identifiers, free text or sensitive codes; dates shifted, the same shift within a patient", "All pass"],
                  ["Exchange server", "6", "Partner reads the consented records through the gateway; clinician refused; writes and deletes refused; a record the partner may not see is removed on the next load; hourly Airflow refresh", "All pass"],
+                 ["Exchange partners", "5", "Second test partner: none of the first's patients, 404 by id, 403 on its partition; shared reference data in both; offboarding purged and deleted its partition and Keycloak client", "All pass"],
+                 ["Warehouse metrics on sql_exporter", "7", "All six hdw_* metric families and pg_up present in Prometheus with the same names; alert rule tests pass", "All pass"],
                  ["Keycloak sync", "2 runs", "Added 14 scopes, the JupyterHub and exchange clients to the existing realm; a second run changed nothing", "Pass"],
                  ["JupyterHub Keycloak sign-in", "3", "Data scientist in, data engineer in as admin, clinician refused", "All pass"],
                  ["MLflow permissions", "8", "Anonymous refused; scientist reads and runs own experiments; trainer refused every change to the production model", "All pass"],

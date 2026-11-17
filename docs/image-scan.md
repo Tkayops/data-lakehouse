@@ -6,6 +6,7 @@ Trivy 0.76.1, 17 November 2026, HIGH and CRITICAL only (`scripts/scan-images.sh`
 |---|---|---|
 | `apache/kafka:4.3.2` | 1 (1) | 7 (7) |
 | `axllent/mailpit:v1.33.0` | 0 (0) | 0 (0) |
+| `burningalchemist/sql_exporter:0.24.12` | 0 (0) | 2 (2) |
 | `chrislusf/seaweedfs:4.52` | 0 (0) | 1 (1) |
 | `danielqsj/kafka-exporter:v1.11.0` | 0 (0) | 1 (1) |
 | `grafana/grafana:12.4.14` | 0 (0) | 4 (4) |
@@ -28,12 +29,12 @@ Trivy 0.76.1, 17 November 2026, HIGH and CRITICAL only (`scripts/scan-images.sh`
 | `postgres:18.6` | 2 (1) | 146 (26) |
 | `prom/alertmanager:v0.34.2` | 0 (0) | 2 (2) |
 | `prom/prometheus:v3.15.1` | 0 (0) | 2 (2) |
-| `prometheuscommunity/postgres-exporter:v0.17.1` | 1 (1) | 48 (48) |
+| `prometheuscommunity/postgres-exporter:v0.20.1` | 0 (0) | 19 (19) |
 | `quay.io/debezium/connect:3.7.0.Final` | 2 (2) | 37 (37) |
 | `quay.io/keycloak/keycloak:26.8.2` | 0 (0) | 6 (1) |
 | `valkey/valkey:9.0` | 0 (0) | 49 (3) |
 
-**Total:** 27 critical (16 fixable), 1455 high (340 fixable), in 28 images.
+**Total:** 26 critical (15 fixable), 1428 high (313 fixable), in 29 images.
 
 ## Critical findings
 
@@ -63,6 +64,5 @@ Trivy 0.76.1, 17 November 2026, HIGH and CRITICAL only (`scripts/scan-images.sh`
 | `hdw/superset:6.1.0-oidc` | CVE-2026-96639 | pillow | 11.3.0 | 13.0.0 | Python |
 | `postgres:18.6` | CVE-2025-68121 | stdlib | v1.24.6 | 1.24.13, 1.25.7, 1.26.0-rc.3 | gosu |
 | `postgres:18.6` | CVE-2026-6653 | libxml2 | 2.12.7+dfsg+really2.9.14-2.1+deb13u3 | no fix yet | postgres_18.6.tar (debian 13.7) |
-| `prometheuscommunity/postgres-exporter:v0.17.1` | CVE-2025-68121 | stdlib | v1.23.6 | 1.24.13, 1.25.7, 1.26.0-rc.3 | postgres_exporter |
 | `quay.io/debezium/connect:3.7.0.Final` | CVE-2026-75595 | io.netty:netty-handler | 4.1.128.Final | 4.2.17.Final, 4.1.137.Final | Java |
 | `quay.io/debezium/connect:3.7.0.Final` | CVE-2026-75595 | io.netty:netty-handler | 4.1.133.Final | 4.2.17.Final, 4.1.137.Final | Java |

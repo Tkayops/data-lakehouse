@@ -35,7 +35,7 @@ assessment and agreements, access review, incident response, staff training).
 | 1.8 | No test users or password grant outside the laptop | Done (real-data mode) ⚙ | Real-data mode deletes the `dev.*` users and never re-creates them, and turns the password grant off on every client; tested on the realm copy (password grant refused, service client still works) | **Real data** |
 | 1.9 | The API accepts Keycloak tokens only | Done (real-data mode) ⚙ | `compose.realdata.yml` sets `AUTH_MODE=oidc`; JupyterHub on Keycloak too | **Real data** |
 | 1.10 | Emergency access (break-glass) is allowed, recorded and alerted | Done | Audit; Prometheus alert `BreakGlassUsed` | |
-| 1.11 | Partners reach only the exchange server: their own Keycloak role, read only, consented records only | Done | Gateway checks (partner 200, clinician 403, writes refused); loader signs in as `hdw-exchange-hie1` | |
+| 1.11 | Partners reach only the exchange server: their own Keycloak role, read only, consented records only, and only their own partition | Done | Gateway checks (partner 200, clinician 403, writes refused); one partition per partner, chosen from the org_id in the token: a second test partner got 404 for the first's patient and 403 for its partition; onboarding and offboarding scripts (offboarding purges the partition) | |
 | 1.12 | One login per person everywhere | Partial | Notebook users share the `hdw_ml` database login and the MLflow `scientist` login; MLflow has its own passwords | Production |
 | 1.13 | Regular access review: who holds which role | Process | No review yet | **Real data** |
 
@@ -95,20 +95,21 @@ assessment and agreements, access review, incident response, staff training).
 | 6.2 | Every image and Python package pinned to an exact version | Done ⚙ | `security-check.sh` | |
 | 6.3 | Images built here run as a non-root user | Done ⚙ | Dockerfiles | |
 | 6.4 | No usage telemetry leaves the platform (MLflow, Evidently, dbt) | Done | Environment settings in the images | |
-| 6.5 | Vulnerability scan of images and packages | Done ⚙ (findings open) | `scripts/scan-images.sh` (Trivy 0.76.1). After the upgrades on 17 Nov: 27 critical (from 87), each fixable one with a reason and a date below; [image-scan.md](image-scan.md) | **Real data** (fix or accept the criticals), then every build |
+| 6.5 | Vulnerability scan of images and packages | Done ⚙ (findings open) | `scripts/scan-images.sh` (Trivy 0.76.1). After the upgrades on 17 Nov: 26 critical (from 87), each fixable one with a reason and a date below; [image-scan.md](image-scan.md) | **Real data** (fix or accept the criticals), then every build |
 | 6.6 | Change control: private repository, reviewed changes | Partial | Private repository; no branch protection or required review | Production |
 | 6.7 | Independent penetration test | **Open** | Budgeted yearly | Production |
 
 ### Scan findings (17 November 2026)
 
-**Done:** critical findings down from 87 to 27, and high from 2,400 to 1,455 (rescan in [image-scan.md](image-scan.md)).
+**Done:** critical findings down from 87 to 26, and high from 2,400 to 1,428 (rescan in [image-scan.md](image-scan.md)).
 Grafana 12.1.0 → 12.4.14, Prometheus 3.5.0 → 3.15.1, SeaweedFS 3.97 → 4.52 (data kept: the archive and the restore
-drill verified), kafka-exporter 1.9.0 → 1.11.0; Debian or Alpine security updates built into the warehouse, APISIX,
+drill verified), kafka-exporter 1.9.0 → 1.11.0, postgres-exporter 0.17.1 → 0.20.1 (the warehouse alert metrics moved to
+sql_exporter 0.24.12 with the same names); Debian or Alpine security updates built into the warehouse, APISIX,
 TLS proxy, Superset and Airflow images; fixed Authlib, PyJWT, certifi, Brotli and uv in Superset and Airflow; newest
 builds of the other images. Every suite passed again on the new images (policy, data, API, FHIR validation, restore
 drill, gateway, exchange, Superset charts, alert rules, Grafana, Airflow).
 
-**What remains: 16 fixable critical findings, each with a reason**
+**What remains: 15 fixable critical findings, each with a reason**
 
 | Image | Critical | Why it stays | When it can go |
 |---|---|---|---|
@@ -117,7 +118,6 @@ drill, gateway, exchange, Superset charts, alert rules, Grafana, Airflow).
 | `quay.io/debezium/connect` | 2 | Netty: fixed in 3.7.1, released 17 Nov | 1 December (two weeks old) |
 | `postgres:18.6`, `hdw/postgres` | 1 + 1 | Go runtime in the helper `gosu`: fixed in the 18.7 image, released 15 Nov | 29 November |
 | `apache/kafka` | 1 | Brotli: no newer 4.3 build | The next Kafka 4.3 patch |
-| `postgres-exporter` | 1 | Go runtime: held at 0.17.1 because 0.18+ dropped the custom queries the alerts use | When those queries move to another exporter |
 | `hdw/airflow` | 1 | certifi bundled inside pip, used only when installing packages | The next pip release |
 
 The other 11 have no fix released (libxml2, zlib, SQLite and OpenSSH in Debian 12): accepted, rescanned with every
