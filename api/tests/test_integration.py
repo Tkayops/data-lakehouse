@@ -278,3 +278,25 @@ def test_notes_search_refused_where_note_text_is_masked():
 def test_notes_search_validates_input():
     assert get("/api/v1/notes/search?q=a", purpose="TREAT", **CLIN).status_code == 400
     assert get("/api/v1/notes/search?q=malaria&type=letters", purpose="TREAT", **CLIN).status_code == 400
+
+
+def test_fhir_content_search_and_read_of_notes():
+    import base64
+
+    r = get("/fhir/DocumentReference?_content=malaria&_count=3", purpose="TREAT", **CLIN)
+    assert r.status_code == 200, r.text
+    bundle = r.json()
+    assert bundle["resourceType"] == "Bundle" and len(bundle["entry"]) == 3
+    doc = bundle["entry"][0]["resource"]
+    text = base64.b64decode(doc["content"][0]["attachment"]["data"]).decode()
+    assert doc["resourceType"] == "DocumentReference" and "malaria" in text.lower()
+    assert bundle["entry"][0]["search"]["score"] > 0
+    again = get(f"/fhir/DocumentReference/{doc['id']}", purpose="TREAT", **CLIN)
+    assert again.status_code == 200 and again.json()["content"] == doc["content"]
+    refused = get("/fhir/DocumentReference?_content=malaria", role="data_scientist", purpose="HRESCH")
+    assert refused.status_code == 403 and refused.json()["resourceType"] == "OperationOutcome"
+    assert get(f"/fhir/DocumentReference/{doc['id']}", role="claims_officer", purpose="HPAYMT",
+               facility_ids=["F001"]).status_code == 403
+    cap = get("/fhir/metadata").json()
+    params = next(x for x in cap["rest"][0]["resource"] if x["type"] == "DocumentReference")["searchParam"]
+    assert any(p["name"] == "_content" for p in params)

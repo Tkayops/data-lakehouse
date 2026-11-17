@@ -592,6 +592,50 @@ def date_conditions(values: list[str]) -> list[tuple[str, str]]:
     return out
 
 
+# Clinical notes as DocumentReference (phase 3) ----------------------------------------------------------
+# Notes are found with the standard `_content` search parameter and read by their id. Their ids start with the
+# note kind, so they never clash with the copies of records in diagnostics.document.
+NOTE_KINDS = {  # note_type -> (id prefix, policy domain, LOINC document type or None)
+    "discharge_summary": ("discharge-summary", "clinical_inpatient", ("18842-5", "Discharge summary")),
+    "admission_note": ("admission-note", "clinical_inpatient", ("34117-2", "History and physical note")),
+    "visit_note": ("visit-note", "clinical_outpatient", ("11506-3", "Progress note")),
+    "diagnostic_report": ("diagnostic-report", "diagnostics", None),
+}
+_NOTE_PREFIX = {prefix: kind for kind, (prefix, _, _) in NOTE_KINDS.items()}
+
+
+def note_kind(fhir_id: str) -> str | None:
+    """The note type of a DocumentReference id, or None when it is not a note."""
+    return _NOTE_PREFIX.get(fhir_id.split(".", 1)[0])
+
+
+def note_id(fhir_id: str) -> str:
+    """FHIR id -> search.clinical_note.note_id: the prefix stays, the source id gets its ':' back."""
+    prefix, rest = fhir_id.split(".", 1)
+    return f"{prefix}.{unfid(rest)}"
+
+
+def map_note(r, mask):
+    import base64
+
+    kind = NOTE_KINDS[r["note_type"]]
+    doc_type = ({"coding": [{"system": LOINC, "code": kind[2][0], "display": kind[2][1]}]} if kind[2]
+                else {"text": "Diagnostic report conclusion"})
+    return _clean({
+        "resourceType": "DocumentReference", "id": fid(r["note_id"]),
+        "status": "current", "docStatus": "final",
+        "type": doc_type,
+        "category": [{"text": "Clinical note"}],
+        "subject": patient_ref(r, mask),
+        "date": _iso(r["written_at"]),
+        "custodian": {"reference": f"Organization/{r['facility_id']}"} if r.get("facility_id") else None,
+        "content": [{"attachment": {"contentType": "text/plain; charset=utf-8",
+                                    "data": base64.b64encode(r["body"].encode()).decode(),
+                                    "title": kind[2][1] if kind[2] else "Diagnostic report conclusion"}}],
+        "context": _clean({"encounter": [{"reference": f"Encounter/{fid(r['encounter_id'])}"}] if r.get("encounter_id") else None}),
+    })
+
+
 def capability_statement(base: str) -> dict:
     return {
         "resourceType": "CapabilityStatement", "status": "active", "date": "2026-11-16", "kind": "instance",
@@ -605,7 +649,10 @@ def capability_statement(base: str) -> dict:
                 "type": t.name, "interaction": [{"code": "read"}, {"code": "search-type"}],
                 "searchParam": [{"name": n, "type": "reference" if n in REF_PREFIX or n == "organization" else "token"} for n in t.params]
                                + ([{"name": t.date_param[0], "type": "date"}] if t.date_param else [])
-                               + ([{"name": t.choice[0], "type": "token"}] if t.choice else []),
+                               + ([{"name": t.choice[0], "type": "token"}] if t.choice else [])
+                               + ([{"name": "_content", "type": "string",
+                                    "documentation": "Words in clinical notes (discharge summaries, admission and visit notes, report conclusions)"}]
+                                  if t.name == "DocumentReference" else []),
             } for t in FHIR_TYPES.values()],
         }],
     }

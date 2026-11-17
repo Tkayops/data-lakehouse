@@ -210,6 +210,8 @@ async def fhir_search(rtype: str, request: Request):
     if t is None:
         raise ApiError(404, "not-found", f"Resource type {rtype} is not supported.")
     q = request.query_params
+    if rtype == "DocumentReference" and "_content" in q:
+        return await fhir_notes_search(request, ctx)
     p = {k: q[k] for k in q}
     if t.choice and p.get(t.choice[0]) not in (None, *t.choice[1]):
         raise ApiError(400, "invalid", f"{t.choice[0]} must be one of: {', '.join(t.choice[1])}.")
@@ -271,6 +273,8 @@ async def fhir_read(rtype: str, rid: str, request: Request):
     t = fhir.FHIR_TYPES.get(rtype)
     if t is None:
         raise ApiError(404, "not-found", f"Resource type {rtype} is not supported.")
+    if rtype == "DocumentReference" and fhir.note_kind(rid):
+        return await fhir_note_read(request, ctx, rid)
     domains = t.domains({})
     first = await authorize(request, ctx, kind="fhir", rtype=rtype, domains=domains, action="read")
     mask = set(first.get("mask_tags") or [])
@@ -480,22 +484,48 @@ async def kpis(area: str, request: Request):
 
 
 # Search over clinical notes (phase 3) --------------------------------------------------------------
-NOTE_TYPES = {"discharge_summary": "clinical_inpatient", "admission_note": "clinical_inpatient",
-              "visit_note": "clinical_outpatient", "diagnostic_report": "diagnostics"}
+# Two ways in, one path: GET /api/v1/notes/search (ranked, with highlighted snippets) and the standard FHIR
+# GET /fhir/DocumentReference?_content=... and /fhir/DocumentReference/<note id>. Both are authorised as a FHIR
+# DocumentReference search or read on the notes' domains, so they need user/DocumentReference scopes, and both are
+# refused where the access level masks free text (coded, masked, de-identified): matching on hidden text would
+# reveal it. Row-level security applies underneath, as for every FHIR read.
+NOTE_TYPES = {kind: domain for kind, (_, domain, _) in fhir.NOTE_KINDS.items()}
+NOTE_COLUMNS = "n.note_id, n.note_type, n.patient_id, n.encounter_id, n.facility_id, n.written_at"
 
 
-@app.get("/api/v1/notes/search", tags=["notes"])
-async def notes_search(request: Request):
-    """Full-text search over discharge summaries, admission and visit notes and report conclusions.
+async def _authorize_notes(request: Request, ctx: Ctx, types: list[str], action: str, patient: str | None) -> dict:
+    domains = sorted({NOTE_TYPES[t] for t in types})
+    decision = await authorize(request, ctx, kind="fhir", rtype="DocumentReference", domains=domains, action=action,
+                               patient=patient)
+    if "free_text" in set(decision.get("mask_tags") or []):
+        reasons = [f"note text is masked at access level {decision.get('level')}, so it cannot be searched or read"]
+        await audit(request, ctx, "denied", kind="fhir", rtype="DocumentReference", decision=decision, patient=patient,
+                    reasons=reasons)
+        raise Denied(reasons)
+    return decision
 
-    Authorised as a FHIR DocumentReference search on the notes' domains, so it needs user/DocumentReference.s.
-    Refused where the access level masks free text (coded, masked, de-identified): matching on hidden text would
-    reveal it. Row-level security applies underneath, as for every FHIR read."""
-    ctx = await context(request)
-    q = request.query_params
-    text = (q.get("q") or "").strip()
+
+async def _search_notes(request: Request, ctx: Ctx, decision: dict, text: str, types: list[str], patient: str | None,
+                        count: int, offset: int, extra_columns: str) -> tuple[list, bool]:
+    args: list = [text, types]
+    where = "n.tsv @@ query AND n.note_type = ANY($2::text[])"
+    if patient:
+        args.append(patient)
+        where += " AND n.patient_id = $3"
+    sql = f"""SELECT {NOTE_COLUMNS}, {extra_columns}, round(ts_rank(n.tsv, query)::numeric, 4) AS score
+                FROM search.clinical_note n, websearch_to_tsquery('english', $1) query
+               WHERE {where}
+               ORDER BY score DESC, n.written_at DESC, n.note_id
+               LIMIT {count + 1} OFFSET {offset}"""
+    async with request.app.state.db.governed(decision.get("row_filter"), ctx.subject) as conn:
+        rows = await conn.fetch(sql, *args)
+    return [dict(r) for r in rows[:count]], len(rows) > count
+
+
+def _note_query(q) -> tuple[str, list[str], int, str | None]:
+    text = (q.get("q") or q.get("_content") or "").strip()
     if not 2 <= len(text) <= 200:
-        raise ApiError(400, "invalid", "q (the words to search for) must be 2 to 200 characters.")
+        raise ApiError(400, "invalid", "The words to search for must be 2 to 200 characters.")
     types = [t for t in (q.get("type") or "").split(",") if t] or list(NOTE_TYPES)
     if any(t not in NOTE_TYPES for t in types):
         raise ApiError(400, "invalid", f"type must be one or more of: {', '.join(NOTE_TYPES)}.")
@@ -504,41 +534,64 @@ async def notes_search(request: Request):
     except ValueError:
         raise ApiError(400, "invalid", "_count must be a number.") from None
     patient = unquote_id(_strip_ref(q["patient"], "Patient")) if q.get("patient") else None
+    return text, types, count, patient
 
-    domains = sorted({NOTE_TYPES[t] for t in types})
-    decision = await authorize(request, ctx, kind="fhir", rtype="DocumentReference", domains=domains, action="search",
-                               patient=patient)
-    if "free_text" in set(decision.get("mask_tags") or []):
-        reasons = [f"note text is masked at access level {decision.get('level')}, so it cannot be searched"]
-        await audit(request, ctx, "denied", kind="fhir", rtype="DocumentReference", decision=decision, patient=patient,
-                    reasons=reasons)
-        raise Denied(reasons)
 
+@app.get("/api/v1/notes/search", tags=["notes"])
+async def notes_search(request: Request):
+    """Full-text search over discharge summaries, admission and visit notes and report conclusions."""
+    ctx = await context(request)
+    q = request.query_params
+    text, types, count, patient = _note_query(q)
+    decision = await _authorize_notes(request, ctx, types, "search", patient)
     offset = int(decode_cursor(request, q["_cursor"])[0]) if q.get("_cursor") else 0
-    args: list = [text, types]
-    where = "n.tsv @@ query AND n.note_type = ANY($2::text[])"
-    if patient:
-        args.append(patient)
-        where += " AND n.patient_id = $3"
-    sql = f"""SELECT n.note_id, n.note_type, n.patient_id, n.encounter_id, n.facility_id, n.written_at,
-                     ts_headline('english', n.body, query,
-                                 'MaxFragments=2, MinWords=5, MaxWords=25, StartSel=**, StopSel=**') AS snippet,
-                     round(ts_rank(n.tsv, query)::numeric, 4) AS score
-                FROM search.clinical_note n, websearch_to_tsquery('english', $1) query
-               WHERE {where}
-               ORDER BY score DESC, n.written_at DESC, n.note_id
-               LIMIT {count + 1} OFFSET {offset}"""
-    async with request.app.state.db.governed(decision.get("row_filter"), ctx.subject) as conn:
-        rows = await conn.fetch(sql, *args)
-    more = len(rows) > count
+    rows, more = await _search_notes(request, ctx, decision, text, types, patient, count, offset,
+                                     "ts_headline('english', n.body, query, 'MaxFragments=2, MinWords=5, MaxWords=25, "
+                                     "StartSel=**, StopSel=**') AS snippet")
     results = [{"note": r["note_id"], "type": r["note_type"], "written_at": r["written_at"], "facility": r["facility_id"],
                 "patient": f"Patient/{fhir.fid(r['patient_id'])}",
                 "encounter": f"Encounter/{fhir.fid(r['encounter_id'])}" if r["encounter_id"] else None,
-                "snippet": r["snippet"], "score": r["score"]} for r in rows[:count]]
+                "snippet": r["snippet"], "score": r["score"]} for r in rows]
     nxt = next_url(request, encode_cursor(request, [offset + count]), "_cursor") if more else None
     await audit(request, ctx, "success", kind="fhir", rtype="DocumentReference", decision=decision, patient=patient,
                 count=len(results))
     return respond({"query": text, "types": types, "count": len(results), "results": results, "next": nxt})
+
+
+async def fhir_notes_search(request: Request, ctx: Ctx):
+    """GET /fhir/DocumentReference?_content=...: the same search, as a FHIR searchset of DocumentReference."""
+    q = request.query_params
+    text, types, count, patient = _note_query(q)
+    decision = await _authorize_notes(request, ctx, types, "search", patient)
+    offset = int(decode_cursor(request, q["_cursor"])[0]) if q.get("_cursor") else 0
+    rows, more = await _search_notes(request, ctx, decision, text, types, patient, count, offset, "n.body")
+    mask = set(decision.get("mask_tags") or [])
+    entries = [{"fullUrl": f"{request.base_url}fhir/DocumentReference/{fhir.fid(r['note_id'])}",
+                "resource": fhir.map_note(r, mask), "search": {"mode": "match", "score": float(r["score"])}} for r in rows]
+    links = [{"relation": "self", "url": str(request.url)}]
+    if more:
+        links.append({"relation": "next", "url": str(request.base_url)[:-1] + next_url(request, encode_cursor(request, [offset + count]), "_cursor")})
+    await audit(request, ctx, "success", kind="fhir", rtype="DocumentReference", decision=decision, patient=patient,
+                count=len(entries))
+    return respond({"resourceType": "Bundle", "type": "searchset", "link": links, "entry": entries}, media_type=FHIR_JSON)
+
+
+async def fhir_note_read(request: Request, ctx: Ctx, rid: str):
+    """GET /fhir/DocumentReference/<note id>: one note. Checked twice, like every read: before the query, and again
+    with the patient once the row (visible under row-level security) is known."""
+    kind = fhir.note_kind(rid)
+    first = await _authorize_notes(request, ctx, [kind], "read", None)
+    async with request.app.state.db.governed(first.get("row_filter"), ctx.subject) as conn:
+        row = await conn.fetchrow(f"SELECT {NOTE_COLUMNS}, n.body FROM search.clinical_note n WHERE n.note_id = $1",
+                                  fhir.note_id(rid))
+    if row is None:
+        await audit(request, ctx, "success", kind="fhir", rtype="DocumentReference", decision=first, count=0)
+        raise ApiError(404, "not-found", f"DocumentReference/{rid} was not found or is not visible to you.")
+    r = dict(row)
+    decision = await _authorize_notes(request, ctx, [kind], "read", r["patient_id"])
+    await audit(request, ctx, "success", kind="fhir", rtype="DocumentReference", decision=decision,
+                patient=r["patient_id"], count=1)
+    return respond(fhir.map_note(r, set(decision.get("mask_tags") or [])), media_type=FHIR_JSON)
 
 
 @app.get("/api/v1/audit", tags=["audit"])
