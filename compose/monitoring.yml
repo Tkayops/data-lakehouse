@@ -14,6 +14,45 @@
 # Kafka is down, so that pg_up = 0 / up = 0 is reported and the alerts fire.
 
 services:
+  alertmanager:
+    # Routes every alert by email (monitoring/alertmanager/start.sh). Settings in .env: HDW_ALERT_SMTP (host:port),
+    # HDW_ALERT_EMAIL_FROM, HDW_ALERT_EMAIL_TO, and optionally HDW_ALERT_SMTP_USER, HDW_ALERT_SMTP_PASSWORD,
+    # HDW_ALERT_SMTP_REQUIRE_TLS. The laptop defaults send to Mailpit below.
+    image: prom/alertmanager:v0.34.2
+    profiles: [monitoring]
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "/etc/hdw-alertmanager/start.sh"]
+    environment:
+      HDW_ALERT_SMTP: ${HDW_ALERT_SMTP:-mailpit:1025}
+      HDW_ALERT_EMAIL_FROM: ${HDW_ALERT_EMAIL_FROM:-hdw-alerts@hdw.example}
+      HDW_ALERT_EMAIL_TO: ${HDW_ALERT_EMAIL_TO:-on-call@hdw.example}
+      HDW_ALERT_SMTP_REQUIRE_TLS: ${HDW_ALERT_SMTP_REQUIRE_TLS:-false}
+      HDW_ALERT_SMTP_USER: ${HDW_ALERT_SMTP_USER:-}
+      HDW_ALERT_SMTP_PASSWORD: ${HDW_ALERT_SMTP_PASSWORD:-}
+    volumes:
+      - ../monitoring/alertmanager/start.sh:/etc/hdw-alertmanager/start.sh:ro
+      - alertmanager-data:/alertmanager
+    ports:
+      - "${HDW_BIND_ADDR:-127.0.0.1}:9093:9093"
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:9093/-/ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+    networks: [hdw]
+
+  mailpit:
+    # Laptop only: catches the alert emails so routing can be tested without a real mail server
+    # (inbox at http://localhost:8025). Real-data mode switches it off.
+    image: axllent/mailpit:v1.33.0
+    profiles: [monitoring]
+    restart: unless-stopped
+    ports:
+      - "${HDW_BIND_ADDR:-127.0.0.1}:8025:8025"
+    mem_limit: 128m
+    networks: [hdw]
+
   prometheus:
     image: prom/prometheus:v3.5.0
     profiles: [monitoring]
@@ -127,6 +166,7 @@ services:
 volumes:
   prometheus-data:
   grafana-data:
+  alertmanager-data:
 
 networks:
   hdw:

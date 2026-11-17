@@ -1,13 +1,18 @@
 # Prometheus for the HDW stack (compose profile `monitoring`). Mounted read-only at /etc/prometheus.
 # Retention (15 days) is set on the command line in compose/monitoring.yml.
 #
-# No Alertmanager is configured: alerts are visible at http://localhost:9090/alerts and on the
-# Grafana dashboard. Routing to email/Slack/pager is a production step (see ../README.md).
+# Alerts go to Alertmanager, which emails them (HDW_ALERT_* in .env; on the laptop to Mailpit, http://localhost:8025).
+# They are also visible at http://localhost:9090/alerts and on the Grafana dashboard.
 
 global:
   scrape_interval: 30s
   scrape_timeout: 10s
   evaluation_interval: 30s
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
 
 rule_files:
   - rules/*.rules.yml
