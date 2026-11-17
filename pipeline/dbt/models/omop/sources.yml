@@ -9,3 +9,4 @@ sources:
   - {name: omop_diagnostics, schema: diagnostics, tables: [{name: service_request}, {name: lab_result}, {name: test_definition}]}
   - {name: omop_pharmacy, schema: pharmacy, tables: [{name: medication_request}, {name: medication}]}
   - {name: omop_governance, schema: governance, tables: [{name: consent}]}
+  - {name: omop_vocab, schema: vocab, tables: [{name: concept}, {name: concept_relationship}, {name: vocabulary}]}

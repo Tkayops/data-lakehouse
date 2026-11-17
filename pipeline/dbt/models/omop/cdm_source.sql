@@ -1,5 +1,5 @@
--- OMOP CDM 5.4 CDM_SOURCE: what this database is. No standard vocabulary is loaded yet, so every *_concept_id
--- for clinical codes is 0 and the source code is kept in the *_source_value columns (see models/omop/README.md).
+-- OMOP CDM 5.4 CDM_SOURCE: what this database is, and which vocabulary release is loaded (none: concept_ids are 0
+-- and the source code is kept in the *_source_value columns; see models/omop/README.md).
 select 'Data Lakehouse research model'::varchar(255) as cdm_source_name,
        'HDW-OMOP'::varchar(25) as cdm_source_abbreviation,
        'Data Lakehouse'::varchar(255) as cdm_holder,
@@ -10,4 +10,5 @@ select 'Data Lakehouse research model'::varchar(255) as cdm_source_name,
        current_date as cdm_release_date,
        'v5.4'::varchar(10) as cdm_version,
        0 as cdm_version_concept_id,
-       'none loaded'::varchar(20) as vocabulary_version
+       coalesce((select left(vocabulary_version, 20) from {{ source('omop_vocab', 'vocabulary') }}
+                  where vocabulary_id = 'None'), 'none loaded')::varchar(20) as vocabulary_version
