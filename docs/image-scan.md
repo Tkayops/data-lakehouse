@@ -1,10 +1,9 @@
 # Image vulnerability scan
 
-Trivy 0.76.1, 17 November 2026, HIGH and CRITICAL only (`scripts/scan-images.sh`). "Fixable" means a fixed version of the package exists.
+Trivy 0.76.1, 18 November 2026, HIGH and CRITICAL only (`scripts/scan-images.sh`). "Fixable" means a fixed version of the package exists.
 
 | Image | Critical (fixable) | High (fixable) |
 |---|---|---|
-| `apache/kafka:4.3.2` | 1 (1) | 7 (7) |
 | `axllent/mailpit:v1.33.0` | 0 (0) | 0 (0) |
 | `burningalchemist/sql_exporter:0.24.12` | 0 (0) | 2 (2) |
 | `chrislusf/seaweedfs:4.52` | 0 (0) | 1 (1) |
@@ -19,10 +18,11 @@ Trivy 0.76.1, 17 November 2026, HIGH and CRITICAL only (`scripts/scan-images.sh`
 | `hdw/airflow:3.3.2-dbt` | 6 (1) | 287 (68) |
 | `hdw/apisix:3.19.0-patched` | 2 (0) | 46 (0) |
 | `hdw/fhir-validate:7.0.2` | 0 (0) | 2 (2) |
+| `hdw/kafka:4.4.0-patched` | 0 (0) | 3 (3) |
 | `hdw/ml-monitor:0.7.23` | 0 (0) | 48 (1) |
 | `hdw/mlflow:3.17.2` | 0 (0) | 48 (1) |
 | `hdw/postgres:18.6-barman` | 2 (1) | 174 (26) |
-| `hdw/superset:6.1.0-oidc` | 7 (5) | 259 (65) |
+| `hdw/superset:6.1.0-oidc` | 7 (5) | 254 (65) |
 | `hdw/tls-proxy:1.30.5-patched` | 0 (0) | 3 (3) |
 | `hdw/workbench:5.4.6` | 0 (0) | 19 (19) |
 | `openpolicyagent/opa:1.22.2` | 0 (0) | 1 (1) |
@@ -34,13 +34,12 @@ Trivy 0.76.1, 17 November 2026, HIGH and CRITICAL only (`scripts/scan-images.sh`
 | `quay.io/keycloak/keycloak:26.8.2` | 0 (0) | 6 (1) |
 | `valkey/valkey:9.0` | 0 (0) | 49 (3) |
 
-**Total:** 26 critical (15 fixable), 1428 high (313 fixable), in 29 images.
+**Total:** 25 critical (14 fixable), 1419 high (309 fixable), in 29 images.
 
 ## Critical findings
 
 | Image | ID | Package | Installed | Fixed in | Where |
 |---|---|---|---|---|---|
-| `apache/kafka:4.3.2` | CVE-2026-111497 | brotli-libs | 1.2.0-r1 | 1.2.1-r0 | apache_kafka_4.3.2.tar (alpine 3.24.2) |
 | `hapiproject/hapi:v8.12.0-2` | CVE-2026-111497 | libbrotli1 | 1.1.0-2+b7 | 1.1.0-2+deb13u1 | hapiproject_hapi_v8.12.0-2.tar (debian 13.7) |
 | `hapiproject/hapi:v8.12.0-2` | CVE-2026-33701 | io.opentelemetry.javaagent:opentelemetry-javaagent | 2.24.0 | 2.26.1 | Java |
 | `hapiproject/hapi:v8.12.0-2` | CVE-2026-47884 | org.springframework:spring-webmvc | 6.2.19 | 7.0.9 | Java |

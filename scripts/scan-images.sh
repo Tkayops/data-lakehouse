@@ -3,13 +3,16 @@
 # so the scanner never gets access to Docker itself. Writes docs/image-scan.md: HIGH and CRITICAL findings per
 # image, how many have a fixed version available, and the CRITICAL ones in full.
 #   scripts/scan-images.sh            all images in the compose files (build them first)
-#   scripts/scan-images.sh IMAGE...   only these
+#   scripts/scan-images.sh IMAGE...   rescan only these; the report is rebuilt from every image's latest result
+# Results are kept per image in .scan-cache/ (git-ignored), so a partial rescan still gives a complete report.
 set -eu
 cd "$(dirname "$0")/.."
 export DOCKER_CONTEXT="${DOCKER_CONTEXT:-default}"
 TRIVY=aquasec/trivy:0.76.1
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+cache=.scan-cache
+mkdir -p "$cache"
 PROFILES="--profile core --profile pipeline --profile orchestration --profile monitoring --profile ml --profile identity --profile bi --profile exchange --profile tools --profile ml-jobs"
 if [ "$#" -gt 0 ]; then images="$*"; else
   images=$( { docker compose $PROFILES config --images; HDW_KEYCLOAK_PUBLIC_URL=https://x HDW_ALERT_SMTP=x HDW_ALERT_EMAIL_FROM=x HDW_ALERT_EMAIL_TO=x docker compose -f docker-compose.yml -f compose.realdata.yml $PROFILES config --images 2>/dev/null || true; } | sort -u)
@@ -24,8 +27,14 @@ for img in $images; do
     --scanners vuln --severity HIGH,CRITICAL --format json --input "/scan/$name.tar" > "$work/$name.json" || true
   rm -f "$work/$name.tar"
   echo "scanned $img"
-  mv "$work/$name.json" "$work/$name.result.json"
-  echo "$img" > "$work/$name.image"
+  mv "$work/$name.json" "$cache/$name.result.json"
+  echo "$img" > "$cache/$name.image"
+done
+# The report covers every image the compose files use now, from each one's latest scan.
+all=$( { docker compose $PROFILES config --images; HDW_KEYCLOAK_PUBLIC_URL=https://x HDW_ALERT_SMTP=x HDW_ALERT_EMAIL_FROM=x HDW_ALERT_EMAIL_TO=x docker compose -f docker-compose.yml -f compose.realdata.yml $PROFILES config --images 2>/dev/null || true; } | sort -u)
+for img in $all; do
+  name=$(echo "$img" | tr '/:' '__')
+  [ -f "$cache/$name.result.json" ] && cp "$cache/$name.result.json" "$cache/$name.image" "$work/" || echo "not scanned yet: $img"
 done
 python3 - "$work" > docs/image-scan.md <<'PY'
 import glob, json, os, sys, datetime

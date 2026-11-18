@@ -140,7 +140,8 @@ services:
     networks: [hdw]
 
   kafka:
-    image: apache/kafka:4.3.2
+    build: ./pipeline/kafka
+    image: hdw/kafka:4.4.0-patched
     profiles: [core]
     restart: unless-stopped
     environment:
