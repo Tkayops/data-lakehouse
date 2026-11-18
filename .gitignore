@@ -21,3 +21,6 @@ exchange/partners.env
 
 # Per-image scan results (scripts/scan-images.sh)
 .scan-cache/
+
+# OpenBao unseal keys and root token on a laptop (scripts/bao.sh init). On a server they go to their holders instead.
+.bao/

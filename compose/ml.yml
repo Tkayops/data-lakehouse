@@ -81,6 +81,11 @@ services:
       HDW_AUTH_MODE: ${HDW_JUPYTERHUB_AUTH_MODE:-${HDW_AUTH_MODE:-dev}}
       # No shared warehouse or MLflow login: each person's own comes from scripts/add-ml-user.sh (people.py).
       HDW_ML_DSN: ""
+      # With OpenBao (profile vault): each person's warehouse login is issued for 8 hours (scripts/bao.sh).
+      BAO_ADDR: ${HDW_BAO_ADDR:-https://openbao:8200}
+      BAO_CACERT: /certs/server/ca.crt
+      HDW_BAO_HUB_ROLE_ID: ${HDW_BAO_HUB_ROLE_ID:-}
+      HDW_BAO_HUB_SECRET_ID: ${HDW_BAO_HUB_SECRET_ID:-}
       JUPYTERHUB_DEV_PASSWORD: ${JUPYTERHUB_DEV_PASSWORD:-}
       JUPYTERHUB_OAUTH_CLIENT_SECRET: ${JUPYTERHUB_OAUTH_CLIENT_SECRET:-}
       HDW_KEYCLOAK_PUBLIC_URL: ${HDW_KEYCLOAK_PUBLIC_URL:-http://localhost:8080}
@@ -88,6 +93,7 @@ services:
     volumes:
       - ../ml/jupyterhub/jupyterhub_config.py:/srv/jupyterhub/jupyterhub_config.py:ro
       - ../ml/jupyterhub/people.py:/srv/jupyterhub/people.py:ro
+      - ../certs/server:/certs/server:ro   # the local CA, which signs OpenBao's certificate
       - ../ml/notebooks:/srv/ml/notebooks:ro
       - ../ml/lib:/srv/ml/lib:ro
       - jupyterhub-state:/srv/jupyterhub/state

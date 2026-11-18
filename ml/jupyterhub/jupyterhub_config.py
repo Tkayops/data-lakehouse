@@ -14,10 +14,13 @@ the source systems are not reachable from here.
 """
 
 import os
+import json
 import pwd
 import shutil
+import ssl
 import subprocess
 import sys
+import urllib.request
 from urllib.parse import quote
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -98,15 +101,40 @@ c.Spawner.environment = {
 }
 
 
+def vault_login(name: str) -> tuple[str, str] | None:
+    """A short-lived warehouse login for this person from OpenBao (profile vault; scripts/bao.sh): the hub signs in with
+    its AppRole, makes a one-off token named after the person, and that token asks for a login of role ml-person
+    (8 hours, a member of hdw_ml, named v-<person>-<random>). None when OpenBao is not set up."""
+    addr, role_id, secret_id = (os.environ.get(k) for k in ("BAO_ADDR", "HDW_BAO_HUB_ROLE_ID", "HDW_BAO_HUB_SECRET_ID"))
+    if not (addr and role_id and secret_id):
+        return None
+    tls = ssl.create_default_context(cafile=os.environ.get("BAO_CACERT"))
+
+    def call(method, path, body=None, token=None):
+        req = urllib.request.Request(addr.rstrip("/") + path, method=method,
+                                     data=json.dumps(body).encode() if body is not None else None,
+                                     headers={"Content-Type": "application/json", **({"X-Vault-Token": token} if token else {})})
+        with urllib.request.urlopen(req, context=tls, timeout=15) as r:
+            return json.load(r)
+
+    hub = call("POST", "/v1/auth/approle/login", {"role_id": role_id, "secret_id": secret_id})["auth"]["client_token"]
+    child = call("POST", "/v1/auth/token/create", {"display_name": name, "policies": ["hdw-ml-person"], "ttl": "5m",
+                                                    "num_uses": 2}, hub)["auth"]["client_token"]
+    creds = call("GET", "/v1/database/creds/ml-person", token=child)["data"]
+    return creds["username"], creds["password"]
+
+
 def personal_logins(spawner):
-    """The person's own warehouse and MLflow logins (scripts/add-ml-user.sh). No logins, no notebook server."""
+    """The person's own warehouse and MLflow logins. The MLflow login comes from scripts/add-ml-user.sh; the warehouse
+    login from OpenBao when it is set up (short-lived), otherwise from add-ml-user.sh too. No logins, no server."""
     name = spawner.user.name
     p = people.load().get(name)
     if p is None:
         raise RuntimeError(f"{name} has no workbench logins yet: a data engineer runs scripts/add-ml-user.sh {name}")
+    db_user, db_password = vault_login(name) or (p["db_role"], p["db_password"])
     # A new dict: the configured one may be shared between users' spawners.
     spawner.environment = {**spawner.environment,
-        "HDW_ML_DSN": f"postgresql://{quote(p['db_role'], safe='')}:{quote(p['db_password'], safe='')}@warehouse:5432/hdw",
+        "HDW_ML_DSN": f"postgresql://{quote(db_user, safe='')}:{quote(db_password, safe='')}@warehouse:5432/hdw",
         # MLflow as themselves: reads everything, creates and runs their own experiments; cannot approve models.
         "MLFLOW_TRACKING_USERNAME": name,
         "MLFLOW_TRACKING_PASSWORD": p["mlflow_password"],

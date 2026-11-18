@@ -4,6 +4,7 @@
 #   certs/ca/      the authority's key and certificate: stays on this machine, never mounted into a container
 #   certs/server/  server.crt, server.key and ca.crt: what the warehouse and the TLS proxy read
 #   certs/opensearch/  node.crt, node.key (PKCS#8) and ca.crt: OpenSearch (profile audit-search)
+#   certs/openbao/     node.crt, node.key and ca.crt: OpenBao (profile vault)
 #
 #   scripts/make-certs.sh                       names: localhost and the service names inside Docker
 #   HDW_PUBLIC_HOST=data.hospital.example scripts/make-certs.sh   adds the server's own name
@@ -45,6 +46,19 @@ if [ ! -f opensearch/node.key ]; then
   chmod 600 opensearch/node.key
   chmod 644 opensearch/node.crt opensearch/ca.crt
   echo "made certs/opensearch/node.crt (audit search)"
+fi
+# Secrets vault (profile vault): OpenBao's certificate for its HTTPS API.
+if [ ! -f openbao/node.key ]; then
+  mkdir -p openbao
+  openssl req -newkey rsa:3072 -nodes -keyout openbao/node.key -out openbao.csr -subj "/CN=openbao" 2>/dev/null
+  printf 'subjectAltName=DNS:openbao,DNS:localhost,IP:127.0.0.1\nextendedKeyUsage=serverAuth\nkeyUsage=critical,digitalSignature,keyEncipherment\n' > openbao.ext
+  openssl x509 -req -in openbao.csr -CA ca/ca.crt -CAkey ca/ca.key -CAcreateserial -days 397 -out openbao/node.crt \
+    -extfile openbao.ext 2>/dev/null
+  rm -f openbao.csr openbao.ext
+  cp ca/ca.crt openbao/ca.crt
+  chmod 600 openbao/node.key
+  chmod 644 openbao/node.crt openbao/ca.crt
+  echo "made certs/openbao/node.crt (secrets vault)"
 fi
 chmod 600 ca/ca.key server/server.key
 chmod 644 ca/ca.crt server/server.crt server/ca.crt

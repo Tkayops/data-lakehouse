@@ -81,6 +81,21 @@ grep -q '^HDW_COLUMN_KEY=.' .env 2>/dev/null && [ -f db/migrations/022_column_en
 grep -q 'HDW_ML_DSN: ""' compose/ml.yml && ! grep -q 'MLFLOW_SCIENTIST_PASSWORD' compose/ml.yml ml/jupyterhub/jupyterhub_config.py \
   && pass "notebooks sign in to the warehouse and MLflow as the person (scripts/add-ml-user.sh), not a shared login" \
   || fail "notebooks still use a shared warehouse or MLflow login"
+[ -f db/migrations/024_sealed_staging.sql ] && grep -q 'sealing.seal_rows' pipeline/archiver/archiver.py \
+  && pass "national IDs are sealed from landing on: staging (trigger) and the raw archive (public key; only dbt opens them)" \
+  || fail "national IDs land unsealed in staging or the raw archive (migration 024, pipeline/archiver/sealing.py)"
+grep -q 'ssl_verify_client      on' gateway/tls-proxy/nginx.conf && grep -q 'HDW_PARTNER_MTLS: required' compose.realdata.yml \
+  && pass "partner systems need a client certificate from the partner CA in real-data mode (mutual TLS, port 9445)" \
+  || fail "partner systems are not held to mutual TLS in real-data mode"
+grep -q '"export": true' policy/hdw/data.json && grep -q '_action == "export"' policy/hdw/authz.rego \
+  && pass "bulk export (\$export) is limited by policy to the roles marked for it, never under break-glass" \
+  || fail "bulk export is not limited by policy"
+# Secrets vault (5.6): on this laptop the unseal shares and root token may sit in .bao/init.json; never on a server.
+if [ -f .bao/init.json ]; then
+  git ls-files --error-unmatch .bao/init.json >/dev/null 2>&1 && fail ".bao/init.json is tracked by git"
+  [ "$(stat -c '%a' .bao/init.json)" = 600 ] || fail ".bao/init.json is not owner-only"
+  laptop_only "OpenBao's unseal key shares and root token are in .bao/init.json: on a server give each share to a different person and delete the file"
+fi
 # Change control (6.6): branch protection on main, read through the GitHub CLI when it is signed in.
 prot=$(gh api "repos/{owner}/{repo}/branches/main/protection" --jq '[.required_pull_request_reviews.required_approving_review_count // 0, .enforce_admins.enabled, .allow_force_pushes.enabled] | @tsv' 2>/dev/null || true)
 case "$prot" in

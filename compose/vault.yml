@@ -1,0 +1,35 @@
+# Secrets vault (profile vault, checklist 5.6): OpenBao. scripts/bao.sh sets it up (init, unseal, import of .env),
+# runs docker compose with secrets rendered from it (scripts/bao.sh compose ...), rotates secrets, and gives notebook
+# users short-lived warehouse logins of their own (database secrets engine, role ml-person).
+#
+# Included from ../docker-compose.yml; relative paths resolve against this directory (compose/).
+
+services:
+  openbao:
+    image: openbao/openbao:2.7.2
+    profiles: [vault]
+    restart: unless-stopped
+    user: root                      # vault/entrypoint.sh copies the certificate, then the server runs as openbao
+    entrypoint: ["/hdw/entrypoint.sh"]
+    command: ["server"]
+    cap_add: [IPC_LOCK]
+    environment:
+      BAO_ADDR: https://127.0.0.1:8200
+      BAO_CACERT: /certs/ca.crt
+    volumes:
+      - ../vault/openbao.hcl:/openbao/config/hdw.hcl:ro
+      - ../vault/entrypoint.sh:/hdw/entrypoint.sh:ro
+      - ../certs/openbao:/certs:ro
+      - openbao-data:/openbao/file
+    ports: ["${HDW_BIND_ADDR:-127.0.0.1}:8200:8200"]
+    mem_limit: 256m
+    healthcheck:
+      # 200 unsealed and active, 501 not initialised, 503 sealed: all mean the server is up.
+      test: ["CMD-SHELL", "wget -q -O /dev/null --no-check-certificate https://127.0.0.1:8200/v1/sys/health?sealedcode=200&uninitcode=200 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+    networks: [hdw, hdw-ml]
+
+volumes:
+  openbao-data:

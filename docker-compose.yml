@@ -13,6 +13,7 @@ include:
   - compose/ml.yml             # MLflow, JupyterHub, training job (phase 2)
   - compose/exchange.yml       # HAPI FHIR exchange server and its loader (phase 3)
   - compose/audit-search.yml   # OpenSearch and Fluent Bit: audit search for investigations
+  - compose/vault.yml          # OpenBao: secrets vault
 
 x-pg-health: &pg-health
   interval: 5s
