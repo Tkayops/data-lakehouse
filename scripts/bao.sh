@@ -12,6 +12,8 @@
 #                                 duration, then deleted. Once this works, .env can be removed from a server.
 #   scripts/bao.sh rotate KEY     a new random value for KEY in OpenBao; says which services to recreate
 #   scripts/bao.sh test-ml-login NAME   issue a short-lived warehouse login for NAME, use it, revoke it
+#   scripts/bao.sh render ENV PARTNERS  write the secrets to these files (owner-only): for scripts/realdata.sh
+# It signs in with BAO_TOKEN when set (an operator's own token); otherwise with the root token in .bao/init.json.
 #
 # On this laptop the unseal key shares and the root token are kept in .bao/init.json (git-ignored, owner-only). On a
 # server, give each share to a different person and delete the file: OpenBao then needs two of them after a restart.
@@ -22,7 +24,26 @@ compose="docker compose --profile core --profile vault"
 STATE=.bao/init.json
 bao() { $compose exec -T -e BAO_TOKEN openbao bao "$@"; }
 field() { python3 -c "import json,sys; d=json.load(open(sys.argv[1])); print(d[sys.argv[2]][int(sys.argv[3])] if len(sys.argv) > 3 else d[sys.argv[2]])" "$@"; }
-root() { BAO_TOKEN=$(field "$STATE" root_token); export BAO_TOKEN; }
+# The operator's own token (BAO_TOKEN, e.g. after `bao login`) if set; on this laptop, the root token in .bao/init.json.
+root() {
+  if [ -z "${BAO_TOKEN:-}" ]; then
+    [ -f "$STATE" ] || { echo "set BAO_TOKEN to your OpenBao token (no $STATE on this machine)"; exit 1; }
+    BAO_TOKEN=$(field "$STATE" root_token)
+  fi
+  export BAO_TOKEN
+}
+# Writes the secrets for docker compose to $1 (env) and $2 (exchange partners), owner-only.
+render() {
+  root
+  for pair in "env $1" "partners $2"; do
+    name=${pair%% *}; out=${pair#* }
+    : > "$out"; chmod 600 "$out"
+    (bao kv get -mount=hdw -format=json "$name" 2>/dev/null || echo '{"data": {"data": {}}}') | python3 -c "
+import json, sys
+for k, v in json.load(sys.stdin)['data']['data'].items():
+    print(f'{k}={v}')" > "$out"
+  done
+}
 sealed() { [ "$( (bao status -format=json 2>/dev/null || true) | python3 -c 'import json,sys; print(json.load(sys.stdin)["sealed"])')" = "True" ]; }
 
 start() {
@@ -114,17 +135,15 @@ case "${1:-}" in
   import) import ;;
   compose)
     shift
-    root
     dir=${XDG_RUNTIME_DIR:-/dev/shm}
     envfile=$(mktemp "$dir/hdw-env.XXXXXX")
-    trap 'rm -f "$envfile"' EXIT INT TERM
-    bao kv get -mount=hdw -format=json env | python3 -c "
-import json, sys
-for k, v in json.load(sys.stdin)['data']['data'].items():
-    print(f'{k}={v}')" > "$envfile"
+    partners=$(mktemp "$dir/hdw-partners.XXXXXX")
+    trap 'rm -f "$envfile" "$partners"' EXIT INT TERM
+    render "$envfile" "$partners"
     unset BAO_TOKEN
     docker compose --env-file "$envfile" "$@"
     ;;
+  render) render "${2:?usage: scripts/bao.sh render ENV PARTNERS}" "${3:?}" ;;
   rotate)
     key=${2:?usage: scripts/bao.sh rotate KEY}
     root
