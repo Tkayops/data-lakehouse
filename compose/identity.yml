@@ -129,6 +129,8 @@ services:
       APISIX_STAND_ALONE: "true"
       # Used by apisix.yaml (${{HDW_OIDC_ISSUER}}); must equal the Keycloak issuer above.
       HDW_OIDC_ISSUER: ${HDW_KEYCLOAK_PUBLIC_URL:-http://localhost:8080}/realms/hdw
+      # Partner tokens need a matching client certificate (mutual TLS on the TLS proxy): required in real-data mode.
+      HDW_PARTNER_MTLS: ${HDW_PARTNER_MTLS:-off}
     volumes:
       - ../gateway/apisix/config.yaml:/usr/local/apisix/conf/config.yaml:ro
       - ../gateway/apisix/apisix.yaml:/usr/local/apisix/conf/apisix.yaml:ro

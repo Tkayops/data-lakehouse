@@ -1,7 +1,8 @@
 #!/bin/sh
 # Offboards a partner organisation from the FHIR exchange:
 #   1. empties its partition on the exchange server, purges it ($expunge) and deletes the partition;
-#   2. deletes its Keycloak client and service account, so no new token can be issued;
+#   2. deletes its Keycloak client and service account, so no new token can be issued, and revokes its client
+#      certificate (scripts/partner-cert.sh), so the TLS proxy refuses its connections;
 #   3. removes it from exchange/partners.json, identity/keycloak/hdw-realm.json and exchange/partners.env.
 # Needs the identity and exchange profiles running. The patients' consent records are not touched.
 #
@@ -13,6 +14,7 @@ client=$(python3 -c "import json,sys; p=[x for x in json.load(open('exchange/par
 [ -n "$client" ] || { echo "$org is not in exchange/partners.json"; exit 1; }
 docker compose --profile core --profile identity --profile exchange run --rm exchange-load python /exchange/load.py --remove "$org"
 docker compose --profile identity run --rm keycloak-sync python /sync/sync_realm.py --remove-client "$client"
+[ -f certs/partner-ca/index.txt ] && scripts/partner-cert.sh revoke "$org"
 python3 - "$org" "$client" <<'PY'
 import json, re, sys
 org, client = sys.argv[1:]

@@ -32,6 +32,16 @@ for var in $(python3 -c "import json,re; [print('HDW_EXCHANGE_SECRET_'+re.sub(r'
   grep -q "^$var=." exchange/partners.env 2>/dev/null || problems="$problems\n  - $var is not set in exchange/partners.env (scripts/add-exchange-partner.sh --sync-secrets)"
 done
 [ -f certs/server/server.crt ] && [ -f certs/server/server.key ] || problems="$problems\n  - no certs/server/server.crt and server.key (scripts/make-certs.sh, or the server's own certificate)"
+# Partner systems connect with client certificates (mutual TLS): the CA, its revocation list, and one valid certificate
+# for every partner.
+if [ -f certs/partners/ca.crt ] && [ -f certs/partners/crl.pem ]; then
+  for org in $(python3 -c "import json; [print(p['org_id']) for p in json.load(open('exchange/partners.json'))]"); do
+    awk -F'\t' -v cn="/CN=$org" '$1 == "V" && $6 == cn {ok=1} END {exit !ok}' certs/partner-ca/index.txt 2>/dev/null \
+      || problems="$problems\n  - $org has no valid client certificate (scripts/partner-cert.sh issue $org)"
+  done
+else
+  problems="$problems\n  - no partner CA (scripts/partner-cert.sh issue ORG-ID makes it with the first certificate)"
+fi
 
 if [ -n "$problems" ]; then
   printf "real-data pre-flight refused:%b\n" "$problems"

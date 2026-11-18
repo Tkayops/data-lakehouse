@@ -54,6 +54,34 @@ plugin_configs:
               - "${{HDW_OIDC_ISSUER:=http://localhost:8080/realms/hdw}}"
           audience:
             match_with_client_id: true     # token "aud" must contain hdw-api
+      # Mutual TLS for partner systems (checklist 4.6). With HDW_PARTNER_MTLS=required (real-data mode), a token with
+      # the realm role partner is accepted only when it arrives through the TLS proxy's partner port with a verified
+      # client certificate whose common name is the token's org_id. The proxy sets X-Client-Verify and X-Client-Org
+      # on that port only, and strips them on every other. The token itself is verified by openid-connect.
+      serverless-pre-function:
+        phase: access
+        functions:
+          - |
+            return function(conf, ctx)
+              if "${{HDW_PARTNER_MTLS:=off}}" ~= "required" then return end
+              local core = require("apisix.core")
+              local auth = core.request.header(ctx, "Authorization") or ""
+              local payload = auth:match("^Bearer%s+[^.]+%.([^.]+)%.")
+              if not payload then return end
+              payload = payload:gsub("-", "+"):gsub("_", "/")
+              if #payload % 4 > 0 then payload = payload .. string.rep("=", 4 - #payload % 4) end
+              local claims = core.json.decode(ngx.decode_base64(payload) or "") or {}
+              for _, role in ipairs((claims.realm_access or {}).roles or {}) do
+                if role == "partner" then
+                  if core.request.header(ctx, "X-Client-Verify") ~= "SUCCESS" then
+                    return 403, {error = "forbidden", message = "Partner systems connect with their client certificate (mutual TLS)."}
+                  end
+                  if core.request.header(ctx, "X-Client-Org") ~= claims.org_id then
+                    return 403, {error = "forbidden", message = "The client certificate belongs to another organisation."}
+                  end
+                end
+              end
+            end
       limit-count:
         count: 600
         time_window: 60

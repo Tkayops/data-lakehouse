@@ -9,6 +9,7 @@
 #   - adds the client and its service account (role partner, org_id) to identity/keycloak/hdw-realm.json;
 #   - writes a random client secret to exchange/partners.env (git-ignored, owner-only), never printing it.
 # Then: docker compose --profile identity run --rm keycloak-sync   (creates the client in Keycloak)
+#       scripts/partner-cert.sh issue ORG-ID [--csr their.csr]    (its client certificate: mutual TLS, port 9445)
 #       docker compose --profile core --profile identity --profile exchange run --rm exchange-load
 # The partner receives only patients whose consent permits sharing with its org_id (governance.consent), and reads
 # only its own partition through the gateway (gateway/apisix/apisix.yaml).
@@ -59,5 +60,6 @@ realm["users"].append({"username": f"service-account-{client}", "enabled": True,
 json.dump(realm, open(realm_path, "w"), indent=2, ensure_ascii=False); open(realm_path, "a").write("\n")
 ensure_secret(org)
 print(f"added {org} ({name}): client {client}, partition {partner['partition_id']}")
-print("next: docker compose --profile identity run --rm keycloak-sync, then run exchange-load")
+print("next: docker compose --profile identity run --rm keycloak-sync, then run exchange-load;\n"
+      f"      scripts/partner-cert.sh issue {org} [--csr their.csr] for its client certificate (real-data mode requires it)")
 PY
