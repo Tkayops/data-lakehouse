@@ -775,6 +775,46 @@
         "user/*.rs"
       ],
       "optionalClientScopes": []
+    },
+    {
+      "clientId": "mlflow",
+      "name": "MLflow (experiments and model registry, through oauth2-proxy)",
+      "description": "Confidential client for mlflow-proxy (ML profile): people sign in to MLflow with Keycloak.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "bearerOnly": false,
+      "consentRequired": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${MLFLOW_OAUTH_CLIENT_SECRET}",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "frontchannelLogout": true,
+      "fullScopeAllowed": true,
+      "redirectUris": [
+        "http://localhost:5001/oauth2/callback"
+      ],
+      "webOrigins": [
+        "http://localhost:5001"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:5001/*",
+        "oauth2.device.authorization.grant.enabled": "false",
+        "oidc.ciba.grant.enabled": "false"
+      },
+      "defaultClientScopes": [
+        "basic",
+        "profile",
+        "email",
+        "roles",
+        "web-origins",
+        "acr"
+      ],
+      "optionalClientScopes": [],
+      "protocolMappers": []
     }
   ],
   "users": [

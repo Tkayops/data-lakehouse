@@ -70,6 +70,7 @@ services:
       # Resolved by the ${...} placeholders in hdw-realm.json during --import-realm.
       SUPERSET_OAUTH_CLIENT_SECRET: ${SUPERSET_OAUTH_CLIENT_SECRET:-superset-oidc-dev-only}
       JUPYTERHUB_OAUTH_CLIENT_SECRET: ${JUPYTERHUB_OAUTH_CLIENT_SECRET:-jupyterhub-oidc-dev-only}
+      MLFLOW_OAUTH_CLIENT_SECRET: ${MLFLOW_OAUTH_CLIENT_SECRET:-mlflow-oidc-dev-only}
     volumes:
       - ../identity/keycloak/hdw-realm.json:/opt/keycloak/data/import/hdw-realm.json:ro
     ports:
@@ -111,6 +112,7 @@ services:
       KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?}
       SUPERSET_OAUTH_CLIENT_SECRET: ${SUPERSET_OAUTH_CLIENT_SECRET:-superset-oidc-dev-only}
       JUPYTERHUB_OAUTH_CLIENT_SECRET: ${JUPYTERHUB_OAUTH_CLIENT_SECRET:-jupyterhub-oidc-dev-only}
+      MLFLOW_OAUTH_CLIENT_SECRET: ${MLFLOW_OAUTH_CLIENT_SECRET:-mlflow-oidc-dev-only}
     volumes:
       - ../identity/keycloak/hdw-realm.json:/sync/hdw-realm.json:ro
       - ../identity/keycloak/sync_realm.py:/sync/sync_realm.py:ro

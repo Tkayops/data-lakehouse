@@ -42,6 +42,14 @@ services:
   opensearch:
     ports: !reset []                    # auditors search through the Data API (GET /api/v1/audit/search)
 
+  mlflow-proxy:
+    ports: !reset []                    # through the TLS proxy, :5443
+    environment:
+      HDW_MLFLOW_PUBLIC_URL: https://${HDW_PUBLIC_HOST:-localhost}:5443
+      OAUTH2_PROXY_REDIRECT_URL: https://${HDW_PUBLIC_HOST:-localhost}:5443/oauth2/callback
+      OAUTH2_PROXY_COOKIE_SECURE: "true"
+      OAUTH2_PROXY_REVERSE_PROXY: "true"   # only the TLS proxy reaches it
+
   openbao:
     ports: !reset []                    # services reach it inside Docker; key holders unseal it with docker compose exec
 
