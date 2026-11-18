@@ -7,14 +7,15 @@ on 18 November 2026; the platform holds synthetic data only.
 **Status:** Done (built and tested) · Partial · Open (not built) · Process (needs people or paperwork, not code)
 
 **Check it yourself:** `scripts/security-check.sh` runs the automated checks below (marked ⚙); add `--live` with the
-services running to probe every entry point. On 18 November: 0 FAIL, 3 WARN (dev fallback settings, administrators
-can bypass review on `main`, this laptop's disk is not encrypted), each listed here.
+services running to probe every entry point. On 18 November: 0 FAIL, 4 WARN (dev fallback settings, administrators
+can bypass review on `main`, this laptop's disk is not encrypted, OpenBao's unseal shares kept on this laptop), each
+listed here.
 
 ## Summary
 
 | | Done | Partial | Open | Process |
 |---|---|---|---|---|
-| Controls | 48 | 1 | 7 | 5 |
+| Controls | 51 | 2 | 3 | 5 |
 
 **Before real patient data (go/no-go):** 14 controls are marked **Real data**. Eight are built into real-data mode
 (`compose.realdata.yml`, started with `scripts/realdata.sh`): one-time codes, no test users or password grant,
@@ -51,7 +52,7 @@ assessment and agreements, access review, incident response, staff training).
 | 2.5 | Dashboards show aggregates only, counts under 5 hidden | Done | `mart` views; Superset reads `mart` only | |
 | 2.6 | Free-text search refused where text would be masked | Done | API tests | |
 | 2.7 | Impact assessment (DPIA), lawful basis, data-sharing agreement with each partner | Process | Not started | **Real data** |
-| 2.8 | Retention periods for audit, raw archive and backups, enforced | Done ⚙ (periods to confirm) | `governance.retention_policy` (migration 023): access log and publish records 7 years, pipeline and quality logs 2 years, raw archive 7 years, backups 7 days. Enforced daily by the DAG `hdw_retention_daily` (whole months dropped), the archiver (rows deleted, snapshots older than 7 days expired, unreferenced files removed) and the backup sidecar; each run in `audit.pipeline_run`. The periods are placeholders until the data protection officer confirms them (2.7); the pgAudit log needs log shipping first (3.7) | Production |
+| 2.8 | Retention periods for audit, raw archive and backups, enforced | Done ⚙ (periods to confirm) | `governance.retention_policy` (migration 023): access log and publish records 7 years, pipeline and quality logs 2 years, raw archive 7 years, backups 7 days. Enforced daily by the DAG `hdw_retention_daily` (whole months dropped), the archiver (rows deleted, snapshots older than 7 days expired, unreferenced files removed) and the backup sidecar; each run in `audit.pipeline_run`. The periods are placeholders until the data protection officer confirms them (2.7); the pgAudit log is kept 7 days on the server and 7 years in OpenSearch (3.7) | Production |
 
 ## 3. Audit and monitoring
 
@@ -63,7 +64,7 @@ assessment and agreements, access review, incident response, staff training).
 | 3.4 | Audit of direct database sessions (pgAudit) | Done ⚙ | pgAudit 18 (migration 021): administrators everything, notebooks, dashboards and auditors every read, dbt schema changes; values never logged. Tested: a notebook-login read appears with login, application and table | **Real data** |
 | 3.5 | 13 alerts (outages, stale pipeline or backup, audit or policy failures, break-glass, denial spikes) | Done | `monitoring/prometheus/rules`, unit-tested | |
 | 3.6 | Alerts reach a person (email or pager) | Done ⚙ | Alertmanager emails every alert and its resolution (`HDW_ALERT_*`); tested end to end into the laptop mail catcher. Real-data mode requires a real mail server and recipient | **Real data** |
-| 3.7 | Audit search for investigations (OpenSearch) | **Open** | `GET /api/v1/audit` for auditors only | Production |
+| 3.7 | Audit search for investigations (OpenSearch) | Done | Profile `audit-search`: Fluent Bit ships the Data API's audit events (from Kafka) and the pgAudit lines (from the warehouse's log files) to OpenSearch 3.8 (TLS, security plugin, no demo users); auditors search both with `GET /api/v1/audit/search` (free text, login, patient, outcome, dates), which is itself audited, as is every OpenSearch query. Indices deleted after 7 years (ISM) | Production |
 
 ## 4. Network and transport
 
@@ -74,7 +75,7 @@ assessment and agreements, access review, incident response, staff training).
 | 4.3 | Notebooks on their own network: no route to Kafka, the API, the policy engine, object storage or the sources | Done | Workbench test: 7 services unreachable | |
 | 4.4 | Rate limit at the gateway (600 requests a minute per client) | Done | `gateway/apisix/apisix.yaml` | |
 | 4.5 | TLS for every connection that leaves the server (gateway, sign-in) and for database connections | Done ⚙ | Real-data mode: one TLS proxy (TLS 1.2+, HSTS) in front of the gateway, Keycloak, Superset, JupyterHub, Grafana, MLflow and Airflow, every other port closed. Warehouse TLS in every mode; the API's connections use it. Tested: certificate verified against the CA, TLS 1.1 refused. Calls between containers on the one host stay plain | **Real data** |
-| 4.6 | Mutual TLS for partner systems | **Open** | | Production |
+| 4.6 | Mutual TLS for partner systems | Done ⚙ | Real-data mode: partners connect on the TLS proxy's port 9445 with a client certificate from the partner CA (`scripts/partner-cert.sh`: issue, sign a partner's request, revoke; revocation list checked), and the gateway refuses a partner token on any other port or with another organisation's certificate. Tested: own certificate 200; none, revoked, other organisation's, or forged headers refused. Offboarding revokes; the pre-flight requires a valid certificate per partner | Production |
 | 4.7 | Test server hardened: firewall, updates, SSH keys only | Process | Server not provisioned | **Real data** |
 
 ## 5. Encryption at rest and secrets
@@ -83,10 +84,10 @@ assessment and agreements, access review, incident response, staff training).
 |---|---|---|---|---|
 | 5.1 | Object storage encrypts its data (backups, raw archive, models) | Done | `weed server -filer.encryptVolumeData` | |
 | 5.2 | Encrypted disks on the server | **Open** ⚙ | A host setting (LUKS on the data volume), made when the server is set up; `security-check.sh` reports it. This laptop's Docker data is not encrypted | **Real data** |
-| 5.3 | Column encryption for national IDs | Done ⚙ | pgcrypto, migration 022: national IDs and insurance member numbers, in the live tables and the patient history, are AES-256 ciphertext. The key (`HDW_COLUMN_KEY` in `.env`) is never in the database: dbt, the migrations and the API receive it as a connection setting, so it is in no statement or log; any other session reads NULL. The change-capture staging copies and the raw archive keep them as the source sends them (covered by 5.2) | Production |
+| 5.3 | Column encryption for national IDs | Done ⚙ | pgcrypto, migration 022: national IDs and insurance member numbers, in the live tables and the patient history, are AES-256 ciphertext. The key (`HDW_COLUMN_KEY` in `.env`) is never in the database: dbt, the migrations and the API receive it as a connection setting, so it is in no statement or log; any other session reads NULL. Staging and the raw archive hold them sealed from the moment they land (migration 024: a public key seals them, so the change-capture sink and the archiver hold no secret; its private half is encrypted with `HDW_COLUMN_KEY`, so only dbt opens them). Kafka carries them for its 7-day retention (5.2) | Production |
 | 5.4 | Random secrets per environment; `.env` readable by its owner only; never committed | Done ⚙ | `scripts/init-env.sh`; `.gitignore` | |
 | 5.5 | No service starts on a built-in dev password | Done ⚙ | `scripts/realdata.sh` refuses to start while any secret would fall back to a `-dev-only` value | **Real data** |
-| 5.6 | Secrets in a vault, rotated, per-user database credentials (OpenBao) | **Open** | | Production |
+| 5.6 | Secrets in a vault, rotated, per-user database credentials (OpenBao) | Done ⚙ | Profile `vault`: OpenBao 2.7 (TLS, integrated storage, 3 unseal shares, 2 needed). `scripts/bao.sh` imports the secrets, runs docker compose from them (rendered in memory, then deleted), rotates one (`rotate KEY`), and issues each notebook user an 8-hour warehouse login of their own (`v-<person>-…`, dropped when it expires) through JupyterHub's AppRole; OpenBao's own warehouse login is known only to it. On a server: give the shares to their holders, delete `.bao/init.json` and `.env` | Production |
 
 ## 6. Application and supply chain
 
@@ -131,7 +132,7 @@ build. Scan again after each image change: `scripts/scan-images.sh`.
 | 7.2 | Bad data is never published (write-audit-publish: one failing test blocks the whole publish) | Done | Publish safety test; 372 data tests | |
 | 7.3 | Every service restarts after a reboot | Done | Reboot test | |
 | 7.4 | Backups off the server, with object lock | **Open** | Backups are on the same machine's object storage | Production |
-| 7.5 | Replica, failover and a second site | **Open** | | Production |
+| 7.5 | Replica, failover and a second site | Partial ⚙ | Profile `replica`: a hot standby streams every change (lag and disconnected-slot alerts); `scripts/replica-drill.sh` promotes a copy of it and checks it holds the latest data (drill: change on the standby in 0.9 s, promoted in 0.4 s). Failover is a manual step (README); automatic failover and a second site come with CloudNativePG in production | Production |
 
 ## 8. Machine learning
 

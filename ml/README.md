@@ -126,7 +126,9 @@ an alert fails so it shows in Airflow.
 - JupyterHub signs in through Keycloak with `HDW_JUPYTERHUB_AUTH_MODE=oidc` (tested 17 Nov 2026: role
   `data_scientist` in, `data_engineer` in as admin, others refused). The default stays the one local `scientist`
   account. `keycloak-sync` adds the `jupyterhub` client to a realm created before it existed.
-- Each person's warehouse and MLflow passwords are long-lived until `scripts/add-ml-user.sh` is run again;
-  production should issue short-lived ones (OpenBao dynamic secrets) and put MLflow behind Keycloak.
+- With OpenBao (profile `vault`, `scripts/bao.sh init`), each person's warehouse login is issued by OpenBao when their
+  notebook server starts, for 8 hours, named `v-<person>-…`, and dropped when it expires (restart the server for a new
+  one). Without it, and for MLflow always, the passwords from `scripts/add-ml-user.sh` last until it is run again;
+  production should put MLflow behind Keycloak.
 - Notebook servers are processes in one container. Container memory is capped at 1.5 GB, and servers idle for an
   hour are stopped.

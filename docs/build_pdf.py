@@ -244,7 +244,7 @@ def architecture_drawing():
     # Three ways in: database change logs, polling and files, and OCR for scanned paper.
     for x, name, note, via in [(116, "Debezium", "database change logs", "change logs"),
                                (327, "Apache NiFi", "sources that cannot stream", "polling, files"),
-                               (538, "OCR: Tika + Tesseract", "scans to text (planned)", "scans, faxes")]:
+                               (538, "OCR: Tesseract", "scans to text, reviewed", "scans, faxes")]:
         cx = x + 97
         arrow(cx, 72, cx, 106)
         text(cx + 8, 92, via, 11, color=MUTED)
@@ -378,14 +378,14 @@ story += [P("Data enters once through Kafka and is kept in two tiers: the raw la
           P("Figure 1. Layers from source systems to users. The Data API (highlighted) is where every access decision is enforced.", "small")]
 story += H2("Layers")
 story += [table([["Layer", "Components", "Responsibility"],
-                 ["Ingest", "Debezium; Apache NiFi (planned); OCR with Apache Tika and Tesseract (planned)", "Read changes from source databases; poll sources that cannot stream changes; turn scanned paper and faxes into text"],
+                 ["Ingest", "Debezium; Apache NiFi (planned); OCR with Tesseract", "Read changes from source databases; poll sources that cannot stream changes; turn scanned paper and faxes into text"],
                  ["Bus", "Apache Kafka", "Durable landing for all data and audit events; 7-day replay"],
                  ["Lakehouse", "Apache Iceberg on object storage; PostgreSQL 18, dbt", "Raw lake: every change, all history, in an open format. Curated layer: staging mirror, conformed core, five domain schemas, marts, governance, audit, history"],
                  ["Policy", "Open Policy Agent, PostgreSQL row-level security", "Decide each request; filter rows inside every query"],
                  ["Serve", "Data API (FastAPI), Valkey cache, Apache Superset, HAPI FHIR exchange server", "FHIR R4, dataset and notes-search endpoints; dashboards on marts; records for partners"],
                  ["Gateway", "Apache APISIX, Keycloak; TLS proxy in real-data mode", "Token validation, rate limits; sign-in with one-time codes, SMART scopes; TLS 1.2+"],
                  ["ML and research", "dbt ML and OMOP models, JupyterHub, MLflow", "De-identified training data and OMOP research model, notebooks, experiments, model registry and approval"],
-                 ["Operate", "Apache Airflow, dbt tests, Prometheus/Grafana and OpenSearch (planned)", "Scheduling, data quality, metrics, audit search"]],
+                 ["Operate", "Apache Airflow, dbt tests, Prometheus/Grafana, OpenSearch with Fluent Bit, OpenBao", "Scheduling, data quality, metrics, audit search, secrets"]],
                 [0.13, 0.35, 0.52], bold_first=True)]
 
 # 4 Technology
@@ -407,7 +407,7 @@ story += [table([["Layer", "Choice", "Licence", "Status"],
                  ["Notes search", "PostgreSQL full-text search behind the Data API", "PostgreSQL", "Built, tested"],
                  ["Orchestration", "Apache Airflow 3.3", "Apache-2.0", "Built, tested"],
                  ["Ingestion without CDC", "Apache NiFi 2", "Apache-2.0", "Planned"],
-                 ["Document OCR", "Apache Tika 3 with Tesseract 5", "Apache-2.0", "Planned"],
+                 ["Document OCR", "Tesseract 5 with Poppler", "Apache-2.0 / GPL-2.0", "Built, tested"],
                  ["Raw lake", "Apache Iceberg (pyiceberg), SeaweedFS 4.52 object storage", "Apache-2.0", "Built, tested"],
                  ["Backups", "Barman Cloud to object storage (CloudNativePG in production)", "GPL-3.0 / Apache-2.0", "Built, restore drill passed"],
                  ["FHIR validation", "HL7 FHIR validator (HAPI 7.0.2)", "Apache-2.0", "Built, tested"],
@@ -417,7 +417,7 @@ story += [table([["Layer", "Choice", "Licence", "Status"],
                  ["ML libraries", "scikit-learn 1.9, pandas 3.1; models saved with skops", "BSD-3 / MIT", "Built, tested"],
                  ["Drift monitoring", "Evidently 0.7.23 (own image, pandas 2.3)", "Apache-2.0", "Built, tested"],
                  ["Scale-out ML", "Apache Spark, Feast, KServe", "Apache-2.0", "After the pilot"],
-                 ["Secrets, audit search", "OpenBao; OpenSearch", "MPL-2.0 / Apache-2.0", "After the pilot"]],
+                 ["Secrets, audit search", "OpenBao 2.7; OpenSearch 3.8 with Fluent Bit 5.1", "MPL-2.0 / Apache-2.0", "Built, tested"]],
                 [0.22, 0.4, 0.18, 0.2], bold_first=True)]
 
 # 5 Data model
@@ -531,18 +531,23 @@ story += H2("Write-audit-publish")
 story += [P("dbt builds every table into the `build` schema and tests it there. The publish step runs only if every model and "
             "test in the run succeeded and every table was rebuilt. Otherwise it logs `PUBLISH SKIPPED` and the live data stays as it was. "
             "This was tested by injecting an unknown diagnosis code: the whole publish was blocked, and the next clean run published.")]
-story += H2("Scanned documents (OCR, planned)")
+story += H2("Scanned documents (OCR)")
 story += [P("Referral letters, lab reports, consent forms, claim forms and supplier invoices often still arrive on paper or by "
             "fax. They get a third way in, alongside change-data-capture and polling:")]
 story += numbered([
-    "Scans and faxes land unchanged in the raw lake with a checksum, so the original is always kept.",
-    "Apache Tika passes each image or scanned PDF to Tesseract OCR and returns the text, the page layout and a confidence score per page.",
-    "Rules pick out key fields: patient identifiers, dates, claim and invoice numbers, totals. Pages below the confidence threshold, "
-    "or a patient match that isn't exact, go to a review queue for a person instead of the curated layer.",
-    "Results travel through Kafka and pass the same tests and publish as every other source. Extracted text is tagged as free "
-    "text, so it is masked for every role below care-team level and never reaches the ML zone.",
+    "A scan is dropped into an inbox in object storage with a small metadata file naming the patient and the document type "
+    "(`scripts/ingest-scans.sh`). The original is kept unchanged, named by its SHA-256.",
+    "Tesseract 5 reads each page (PDF pages are first turned into 300 dpi images; a PDF that already carries text is read "
+    "directly) and gives the text and a confidence for every word.",
+    "The result lands in staging; dbt tests and publishes it to `diagnostics.scanned_document` like every other source, "
+    "under row-level security (facility, consent and the patient's labels). Below 80 mean word confidence a document is "
+    "published as preliminary and waits for a person, who approves it, corrects its text or rejects it (`scripts/review-scan.sh`).",
+    "The API serves it as a FHIR DocumentReference: the original as one attachment and the text as a second one. The text is "
+    "free text, so it is masked for every role below care-team level and never reaches the ML zone.",
 ])
-story += [P("Status: designed, not built. Apache Tika and Tesseract are both Apache-licensed and run on the test server; no GPU is needed.", "small")]
+story += [P("Tested with synthetic scans: a clean lab report read at 85% confidence, a degraded fax at 13% went to review and "
+            "was corrected, a PDF letter at 94%. Apache Tika was tried and left out: version 4.2 moved its OCR settings to an "
+            "engine configuration that does not give word confidence, and it needs about 1 GB more memory.", "small")]
 story += H2("Adding a new source")
 story += numbered([
     "Store its connection details in the secrets store (`.env` locally, OpenBao in production).",
@@ -626,21 +631,21 @@ story += [table([["Requirement", "Control", "Status"],
                  ["Access control", "Keycloak sign-in with one-time codes (real-data mode); OPA role, scope, purpose and consent checks; row-level security; no database logins for end users", "Built, tested"],
                  ["Minimum necessary", "Field masks by column tag; dashboards on de-identified marts only", "Built"],
                  ["Consent", "FHIR Consent enforced per request and inside multi-patient queries; break-glass alerted", "Built"],
-                 ["Audit", "FHIR AuditEvent for every API call, including denials and failed sign-ins, delivered through Kafka", "Built"],
+                 ["Audit", "FHIR AuditEvent for every API call, including denials and failed sign-ins, delivered through Kafka; searchable with the database session audit in OpenSearch, kept 7 years", "Built, tested"],
                  ["Audit of database access", "pgAudit per login: administrators everything; notebooks, dashboards and auditors every read; values never logged", "Built, tested"],
                  ["Integrity", "dbt tests, write-audit-publish, Provenance per batch, nightly reconciliation, FHIR validation", "Built, tested"],
-                 ["Scanned documents", "Originals kept in the raw lake; OCR text tagged as free text and masked; low-confidence pages reviewed by a person", "Planned"],
-                 ["Encryption in transit", "Real-data mode: one TLS proxy (TLS 1.2+, HSTS) in front of every web service, all other ports closed; warehouse TLS in every mode; mutual TLS for partners later", "Built, tested"],
+                 ["Scanned documents", "Originals kept unchanged by their checksum; OCR text tagged as free text and masked; low-confidence pages reviewed by a person", "Built, tested"],
+                 ["Encryption in transit", "Real-data mode: one TLS proxy (TLS 1.2+, HSTS) in front of every web service, all other ports closed; warehouse TLS in every mode; partner systems need a client certificate from the partner CA (mutual TLS)", "Built, tested"],
                  ["Encryption at rest", "Object storage encrypts backups, the archive and models; national IDs and member numbers encrypted in the warehouse (pgcrypto, key kept outside the database); encrypted server disks (set up with the server)", "Built, tested; disks with the server"],
                  ["Retention", "One policy table sets how long each kind of record is kept; enforced daily on audit tables, the raw archive (files removed from storage too) and backups; periods to be confirmed by the data protection officer", "Built, tested"],
-                 ["Secrets", "Random secrets per environment; OpenBao in production", "Local only"],
-                 ["Availability and recovery", "WAL archiving and nightly backups with a tested restore drill; replica, DR site and object lock in production", "Backups built; failover planned"],
+                 ["Secrets", "OpenBao: secrets imported from .env and served from memory, rotation, 8-hour personal database logins for notebooks; national IDs sealed from landing", "Built, tested"],
+                 ["Availability and recovery", "WAL archiving and nightly backups with a tested restore drill; a hot standby with a promotion drill; automatic failover, DR site and object lock in production", "Backups and standby built; failover manual"],
                  ["Monitoring and alerting", "13 Prometheus alerts (outages, stale pipeline or backup, audit or policy failures, break-glass, denial spikes), emailed by Alertmanager", "Built, tested"],
                  ["AI and ML", "De-identified, consent-filtered training data; notebooks on an isolated network; model approval recorded; prediction reads audited", "Built, tested; predictions stored and audited; drift checked weekly"]],
                 [0.2, 0.58, 0.22], bold_first=True),
           P("These controls map to the HIPAA Security Rule, GDPR and most national health-data laws.", "small"),
           P("**Security checklist** (`docs/security-checklist.md`, 18 November 2026): 61 controls, each with its status, evidence "
-            "and gate. 48 are done, 1 partial, 7 open and 5 need people or paperwork. Of the 14 that gate real patient data, "
+            "and gate. 51 are done, 2 partial, 3 open and 5 need people or paperwork. Of the 14 that gate real patient data, "
             "eight are built into **real-data mode** (`compose.realdata.yml`, started with `scripts/realdata.sh`, whose "
             "pre-flight refuses dev secrets and plain addresses): one-time codes for every person, no test users or password "
             "grant, Keycloak-only tokens, TLS, database session audit, alert email and the image scan. Left: encrypted "
@@ -710,7 +715,7 @@ story += [P("Training registers each version as `candidate` with approval status
             "permission checks pass, including the trainer being refused every change to the production model.")]
 story += H2("Platform: pilot and after")
 story += [table([["Need", "In the pilot", "After the pilot"],
-                 ["Notebooks", "JupyterHub (built)", "Same, per-user database credentials from OpenBao"],
+                 ["Notebooks", "JupyterHub with personal logins (built)", "Same, with OpenBao issuing the database logins"],
                  ["Experiments and model registry", "MLflow (built)", "Same, behind Keycloak"],
                  ["Features", "dbt point-in-time feature tables (built)", "Feast, with online features from Valkey"],
                  ["Feature engineering", "pandas on the test server (built)", "Apache Spark"],
@@ -854,6 +859,13 @@ story += [table([["Suite", "Tests", "Covers", "Result"],
                  ["Exchange server", "6", "Partner reads the consented records through the gateway; clinician refused; writes and deletes refused; a record the partner may not see is removed on the next load; hourly Airflow refresh", "All pass"],
                  ["Change capture (cdc-check.sh)", "3", "On Kafka 4.4: a test row's insert, update and delete each reach staging within about 2 seconds, and the raw archive records all three", "All pass"],
                  ["Exchange partners", "5", "Second test partner: none of the first's patients, 404 by id, 403 on its partition; shared reference data in both; offboarding purged and deleted its partition and Keycloak client", "All pass"],
+                 ["Sealing at landing", "4", "Staging and the archive hold no plain national ID; a source change lands sealed; dbt opens each once (9 ms) and rewrites no row", "All pass"],
+                 ["Bulk export", "4", "Partner's export equals what it can search; data scientist's de-identified; clinician and other requesters refused; cancel deletes it", "All pass"],
+                 ["Mutual TLS", "6", "Own certificate 200; none, revoked, another organisation's, partner token on the main port, forged headers: refused", "All pass"],
+                 ["Standby and drill", "3", "Streaming with no lag; a change on the standby in 0.9 s; a promoted copy writable with all patients in 0.4 s", "All pass"],
+                 ["OCR", "5", "Clean scan 85%, fax 13% to review then corrected, PDF 94%; original kept byte for byte; text only where free text is visible; 6 resources valid FHIR", "All pass"],
+                 ["Audit search", "4", "API events and pgAudit lines searchable by an auditor (text, login, outcome); other roles refused", "All pass"],
+                 ["OpenBao", "4", "Initialised and unsealed with 2 of 3 shares; secrets served from memory; a rotated password works; notebook got an 8-hour login v-scientist-…, dropped on revoke", "All pass"],
                  ["Warehouse metrics on sql_exporter", "7", "All six hdw_* metric families and pg_up present in Prometheus with the same names; alert rule tests pass", "All pass"],
                  ["Keycloak sync", "2 runs", "Added 14 scopes, the JupyterHub and exchange clients to the existing realm; a second run changed nothing", "Pass"],
                  ["JupyterHub Keycloak sign-in", "3", "Data scientist in, data engineer in as admin, clinician refused", "All pass"],
@@ -927,7 +939,7 @@ story += [P("**Status, 7 November 2026:** every Stream A item is built and teste
             "Superset dashboards. The data map from the planning whiteboard is built in four stages: costs and "
             "insurance, investigations and theatre, pharmacy, and operations.")]
 story += H2("Moved after the pilot to fit 3 weeks")
-story += bullets(["Kubernetes, failover and a second site", "Further sources and Apache NiFi", "Document OCR for scanned paper (Apache Tika and Tesseract)", "OpenBao, OpenSearch and OpenMetadata",
+story += bullets(["Kubernetes, automatic failover and a second site", "Further sources and Apache NiFi", "OpenMetadata",
                   "Feast, Spark and KServe (the pilot uses dbt feature tables, pandas and a prediction endpoint in the API)",
                   "The claim-denial model"])
 
@@ -996,12 +1008,15 @@ story += [table([["Variable", "Used by", "Purpose"],
                  ["HAPI_DB_PASSWORD, HDW_EXCHANGE_PARTNER_ORG", "fhir-exchange, exchange-load", "Exchange server's database login; the partner whose view is copied"],
                  ["HDW_EXCHANGE_CLIENT_SECRET", "keycloak, exchange-load, airflow", "Secret of the exchange loader's Keycloak service client"],
                  ["MLFLOW_ADMIN / TRAINER / APPROVER / API / MONITOR_PASSWORD, MLFLOW_SECRET_KEY", "mlflow, ml jobs, api", "MLflow sign-in: one login per service role; the key signs sessions. Each data scientist's own logins are not in .env (scripts/add-ml-user.sh)"],
-                 ["HDW_COLUMN_KEY", "migrate, dbt, api, airflow", "Encrypts national IDs and member numbers in the warehouse; never stored in the database"],
+                 ["HDW_COLUMN_KEY", "migrate, dbt, api, airflow", "Encrypts national IDs and member numbers in the warehouse, and unlocks the key pair that seals them in staging; never stored in the database"],
+                 ["HDW_REPLICATOR_PASSWORD, HDW_OCR_PASSWORD, HDW_S3_OCR_*", "replica, ocr", "The standby's replication login; the OCR worker's database login and its storage key (bucket hdw-documents only)"],
+                 ["OPENSEARCH_ADMIN / SHIPPER / AUDITOR_PASSWORD", "audit-search, api", "OpenSearch users: set-up, Fluent Bit (write), the API's audit search (read)"],
+                 ["HDW_BAO_HUB_ROLE_ID, HDW_BAO_HUB_SECRET_ID", "jupyterhub", "JupyterHub's AppRole in OpenBao, for personal database logins (scripts/bao.sh writes them)"],
                  ["HDW_JUPYTERHUB_AUTH_MODE", "jupyterhub", "dev (one local account) or oidc (Keycloak); defaults to HDW_AUTH_MODE"],
                  ["HDW_PUBLIC_HOST, HDW_KEYCLOAK_PUBLIC_URL", "real-data mode", "The server's name (as in its certificate) and Keycloak's HTTPS address"],
                  ["HDW_ALERT_SMTP, HDW_ALERT_EMAIL_FROM / TO, HDW_ALERT_SMTP_USER / PASSWORD", "alertmanager", "Where alert emails go; real-data mode requires a real mail server"]],
                 [0.4, 0.22, 0.38], bold_first=True),
-          P("All values are generated by `scripts/init-env.sh` into `.env`, which is never committed. In production, OpenBao supplies them.", "small")]
+          P("All values are generated by `scripts/init-env.sh` into `.env`, which is never committed. With OpenBao (`scripts/bao.sh`), they are imported into it and served from it, and `.env` can be removed from a server.", "small")]
 
 # Appendix D: glossary
 story += H1("Appendix D: Glossary")

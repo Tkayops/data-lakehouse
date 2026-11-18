@@ -115,6 +115,9 @@ Add profiles to the `up` command to start more. Every address binds to `localhos
 | `bi` (needs `identity`) | Superset: Health Overview, Costs and Insurance, Clinical Services, Pharmacy, Operations | http://localhost:8088 | A Keycloak test user (`dev.data_engineer` is the Superset admin) |
 | `ml` | MLflow (with sign-in), JupyterHub | http://localhost:5000, http://localhost:8888 | MLflow: `admin`, `MLFLOW_ADMIN_PASSWORD` (also `approver`, `trainer`). JupyterHub: `scientist`, `JUPYTERHUB_DEV_PASSWORD`, after `scripts/add-ml-user.sh scientist` once; or Keycloak with `HDW_JUPYTERHUB_AUTH_MODE=oidc` (role `data_scientist`) |
 | `exchange` (needs `identity` for the gateway) | HAPI FHIR exchange server (no port of its own) | http://localhost:9080/exchange/fhir (through the gateway) | A Keycloak token with the role `partner` |
+| `replica` | A hot standby of the warehouse, streaming every change (`scripts/replica-drill.sh` checks it can take over) | none (read-only, inside Docker) | |
+| `audit-search` | OpenSearch and Fluent Bit: the API audit trail and the database session audit, searchable | `GET /api/v1/audit/search` on the API (auditors) | OpenSearch users in `.env` (`OPENSEARCH_*`) |
+| `vault` | OpenBao: secrets, rotation, short-lived notebook logins (`scripts/bao.sh init` once, `scripts/bao.sh unseal` after each start) | https://localhost:8200 | root token in `.bao/init.json` (laptop only) |
 
 For example, everything except BI and identity:
 
@@ -141,9 +144,11 @@ What changes:
 - **Keycloak:** every person must set up a one-time code, the `dev.*` users are deleted, and the password grant is off.
   The API and JupyterHub accept Keycloak sign-in only.
 - **Alerts:** emailed to a real address (`HDW_ALERT_SMTP`, `HDW_ALERT_EMAIL_FROM`, `HDW_ALERT_EMAIL_TO` in `.env`).
+- **Partner systems:** connect on :9445 with a client certificate from the partner CA (`scripts/partner-cert.sh issue
+  ORG-ID`); the gateway refuses partner tokens anywhere else, or with another organisation's certificate.
 
 In every mode, the warehouse accepts TLS (once `certs/server` exists) and pgAudit records direct database sessions
-(`docker compose logs warehouse`). Check a server with `scripts/security-check.sh --realdata --live`. See
+(`scripts/warehouse-log.sh`: the server log goes to files, a week of them). Check a server with `scripts/security-check.sh --realdata --live`. See
 [docs/security-checklist.md](docs/security-checklist.md) for what remains: encrypted disks, server hardening, and the
 process items.
 
@@ -207,6 +212,13 @@ scripts/remove-exchange-partner.sh ORG-XYZ                              # offboa
 scripts/add-ml-user.sh NAME                                             # a data scientist's own warehouse and MLflow logins
 scripts/remove-ml-user.sh NAME                                          # offboard one (scripts/add-ml-user.sh --list: who has them)
 docker exec hdw-airflow-1 airflow dags trigger hdw_retention_daily      # apply retention now (it runs daily at 04:00)
+scripts/warehouse-log.sh [-f]                                           # the warehouse's server log (pgAudit lines among it)
+scripts/partner-cert.sh issue ORG-XYZ [--csr their.csr]                 # a partner system's client certificate (mutual TLS)
+scripts/partner-cert.sh revoke ORG-XYZ                                  # revoke it (offboarding does this)
+scripts/ingest-scans.sh DIR                                             # scanned paper into the OCR inbox (<file>.json beside each)
+scripts/review-scan.sh list | show ID | fetch ID | approve ID | correct ID FILE | reject ID   # low-confidence OCR
+scripts/replica-drill.sh                                                # the standby streams and can take over (profile replica)
+scripts/bao.sh init | unseal | import | rotate KEY | compose ARGS       # secrets vault (profile vault)
 docker exec hdw-archiver-1 python verify.py                             # what the raw archive holds
 docker exec hdw-airflow-1 airflow dags trigger hdw_warehouse_build      # run the pipeline now (it also runs every 15 minutes)
 ```
@@ -292,14 +304,25 @@ Laptop controls, 18 Nov 2026:
 - **One login per person on the workbench:** `scripts/add-ml-user.sh` / `remove-ml-user.sh` (see [ml/README.md](ml/README.md)); the shared `scientist` MLflow password and the shared notebook database login are gone. Checked end to end in a real kernel: the notebook ran as `ml_scientist` and MLflow user `scientist`, pgAudit recorded the reads under that login.
 - **Branch protection on `main`:** a pull request with one approval, linear history, no force pushes or deletion. Administrators can still push directly until a second reviewer exists.
 
-Not built in the pilot (planned after it): NiFi for sources without change-data-capture, OpenBao, OpenSearch, Kubernetes manifests and failover, and the bulk export endpoint.
+Production controls, 18 Nov 2026 (all tested on this laptop with synthetic data):
+- **National IDs sealed from landing** (migration 024): the change-capture staging tables and the raw archive hold them sealed with a public key (RSA 3072, OpenPGP), so the Kafka Connect sink, which logs its connection settings, and the archiver hold no secret. The private half is stored encrypted with `HDW_COLUMN_KEY`; only dbt opens values, once each (cached in the deterministic form of 022). The existing archive was resealed and its old snapshots and files removed. Kafka still carries the values for its 7-day retention.
+- **Bulk export** (`GET /fhir/$export`, `/fhir/Patient/$export`; FHIR Bulk Data, async): partners and data scientists only (new policy action `export`, never under break-glass), each type read under the same row-level security, consent and masks as a search, NDJSON files kept 24 hours for the requester only, every step audited. Tested: a partner's export holds exactly the patients it can search; a data scientist's is de-identified.
+- **Mutual TLS for partner systems:** see real-data mode above. Tested with valid, missing, revoked and other organisations' certificates, and forged headers.
+- **Standby replica** (profile `replica`): streams every change over a replication slot; the replication login can only replicate. Alerts on lag and on a disconnected slot holding WAL. `scripts/replica-drill.sh` promotes a copy of the standby in a throwaway container (no network, no archiving) and checks it is writable with the latest data. Failover itself is manual, below.
+- **OCR for scanned paper:** `scripts/ingest-scans.sh` puts scans (PDF, PNG, JPEG, TIFF) with a metadata file into the inbox; the OCR worker keeps each original unchanged, reads it with Tesseract 5 and lands it in staging; dbt publishes `diagnostics.scanned_document` (migration 026) under row-level security, served as FHIR DocumentReference with the text as a second attachment unless free text is masked. Below 80 mean word confidence a person decides (`scripts/review-scan.sh`). Apache Tika was tried and left out: 4.2 moved OCR settings to an engine configuration that does not give word confidence, and it needs about 1 GB more.
+- **Audit search** (profile `audit-search`): Fluent Bit ships the Data API's audit events and the pgAudit lines to OpenSearch; auditors search them with `GET /api/v1/audit/search`. The warehouse now logs to files (volume `warehouse-logs`), so use `scripts/warehouse-log.sh` instead of `docker compose logs warehouse`.
+- **Secrets vault** (profile `vault`): OpenBao; see `scripts/bao.sh`. Each notebook user gets an 8-hour warehouse login named after them (`v-<person>-…`) when OpenBao is set up; the MLflow login still comes from `scripts/add-ml-user.sh`.
+
+Failover, if the warehouse is lost (production does this with CloudNativePG): stop anything still writing to the old warehouse; promote the standby (`docker compose exec warehouse-replica psql -U postgres -c "SELECT pg_promote()"`); point the services at it by giving it the name `warehouse` on the network (`docker network disconnect hdw hdw-warehouse-1`, `docker network disconnect hdw hdw-warehouse-replica-1`, then `docker network connect --alias warehouse hdw hdw-warehouse-replica-1`) and restart the services that hold connections; check with `scripts/security-check.sh --live` and the API tests; then rebuild a new standby from it. Never start the old warehouse again alongside the promoted one.
+
+Not built in the pilot (planned after it): NiFi for sources without change-data-capture, Kubernetes manifests, automatic failover and a second site.
 
 ## Before production
 
 - Run PostgreSQL with CloudNativePG: synchronous replica, replica cluster at a second site, WAL archive to object-locked storage.
 - Run 3 Kafka brokers with replication factor 3 and `min.insync.replicas=2`.
 - Set `AUTH_MODE=oidc` on the API, and run OPA as a sidecar in each API pod.
-- Keep secrets in OpenBao instead of `.env`. Turn off Keycloak direct-access grants and delete the dev users.
+- Run OpenBao with three nodes and auto-unseal (or give the three unseal shares to three people), and remove `.env` and `.bao/` from the server once `scripts/bao.sh import` has run. Turn off Keycloak direct-access grants and delete the dev users.
 - Put MLflow behind Keycloak (oauth2-proxy) instead of its own passwords.
-- Add mutual TLS for partner systems, and off-site backups with object lock. Confirm the retention periods, and ship the pgAudit log to a log store.
+- Add off-site backups with object lock. Confirm the retention periods.
 - Once a second reviewer exists, make branch protection apply to administrators too.

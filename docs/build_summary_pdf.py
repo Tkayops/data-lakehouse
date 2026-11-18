@@ -133,7 +133,7 @@ def flow_drawing():
     # capture: change logs, and OCR for paper
     box(xs[1], top - h, widths[1], h)
     text(xs[1] + 6, top - 13, "Capture", 8, True)
-    for i, s in enumerate(["Debezium: change logs", "from each database", "OCR: Tika + Tesseract", "for paper (planned)",
+    for i, s in enumerate(["Debezium: change logs", "from each database", "OCR: Tesseract", "for paper, reviewed",
                            "Apache Kafka: 7-day", "replay of everything"]):
         text(xs[1] + 6, top - 28 - 12 * i, s, 7.2, color=MUTED)
     # lakehouse: raw lake above, curated layer below
@@ -214,7 +214,7 @@ story = [NextPageTemplate("later"),
          *H2("How data flows"),
          flow_drawing(),
          P("Users sign in with Keycloak and reach the API through Apache APISIX. Apache Airflow runs the build every 15 minutes, "
-           "watched by Prometheus and Grafana. OCR for scanned paper (Apache Tika with Tesseract) is planned.", "small"),
+           "watched by Prometheus and Grafana. Scanned paper is read with Tesseract OCR; unsure pages go to a person.", "small"),
          *H2("The domains, in one database, with real links"),
          table([["Domain", "Holds", "Linked to the rest by"],
                 ["Clinical, inpatient", "Admissions, diagnoses, vital signs", "Encounter and patient in `core`"],
@@ -284,7 +284,7 @@ page2 = [*H2("Added from the planning whiteboard"),
                 ["Done", "Every phase 1 item; phase 3 exchange, OMOP and notes search; 5 dashboards", "Training zone, MLflow, model and card; prediction endpoint (FHIR RiskAssessment); drift report"],
                 ["Next", "Connect one real source; set up the server (encrypted disks, hardening, real-data mode); process items", "Approve a model trained on real data; schedule the drift report"],
                 ["Then", "Day 15 demo and go or no-go review", "Retrain on real de-identified data; review for approval"],
-                ["After the pilot", "OCR for scanned paper; Kubernetes and failover; Apache NiFi; OpenBao", "Apache Spark, Feast, KServe; claim-denial model"]],
+                ["After the pilot", "Kubernetes and automatic failover; Apache NiFi", "Apache Spark, Feast, KServe; claim-denial model"]],
                [0.14, 0.43, 0.43])]
 
 doc = BaseDocTemplate(str(OUT), pagesize=A4, leftMargin=MARGIN, rightMargin=MARGIN, topMargin=13 * mm, bottomMargin=16 * mm,
