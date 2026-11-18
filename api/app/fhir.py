@@ -57,8 +57,8 @@ def map_patient(r, mask):
     deid = "patient_id" in mask
     ids = ([{"system": "urn:hdw:research-id", "value": r["research_id"]}] if deid
            else [{"system": "urn:hdw:enterprise-patient-id", "value": r["patient_id"]}])
-    if r.get("national_id") and "national_id" not in mask:
-        ids.append({"system": "urn:hdw:national-id", "value": r["national_id"]})
+    if r.get("national_id_text") and "national_id" not in mask:
+        ids.append({"system": "urn:hdw:national-id", "value": r["national_id_text"]})
     telecom = []
     if r.get("phone") and "phone" not in mask:
         telecom.append({"system": "phone", "value": r["phone"]})
@@ -170,7 +170,7 @@ def map_coverage(r, mask):
     return _clean({
         "resourceType": "Coverage", "id": fid(r["coverage_id"]),
         "status": _COV_STATUS.get(r["status"], r["status"]),
-        "subscriberId": None if "national_id" in mask else r.get("member_number"),
+        "subscriberId": None if "national_id" in mask else r.get("member_number_text"),
         "beneficiary": patient_ref(r, mask),
         "period": _clean({"start": _iso(r.get("start_date")), "end": _iso(r.get("end_date"))}),
         "payor": [{"reference": f"Organization/{r['payer_org']}"}],
@@ -552,7 +552,7 @@ def map_risk_assessment(r, mask):
 
 
 FHIR_TYPES: dict[str, FhirType] = {
-    "Patient": FhirType("Patient", lambda p: "(SELECT patient_id AS id, * FROM core.patient)", lambda p: ["core"], map_patient,
+    "Patient": FhirType("Patient", lambda p: "(SELECT patient_id AS id, *, governance.reveal(national_id) AS national_id_text FROM core.patient)", lambda p: ["core"], map_patient,
                         {"_id": "id"}, None),
     "Encounter": FhirType("Encounter", _encounter_sql, _encounter_domains, map_encounter,
                           {"_id": "id", "patient": "patient_id", "status": "status"}, ("date", "period_start"),
@@ -562,7 +562,7 @@ FHIR_TYPES: dict[str, FhirType] = {
     "Claim": FhirType("Claim", _claim_sql, lambda p: ["claims"], map_claim,
                       {"_id": "id", "patient": "patient_id", "insurer": "payer_org", "status": "status", "use": "use"},
                       ("created", "submitted_at")),
-    "Coverage": FhirType("Coverage", lambda p: "(SELECT coverage_id AS id, * FROM claims.coverage)", lambda p: ["claims"], map_coverage,
+    "Coverage": FhirType("Coverage", lambda p: "(SELECT coverage_id AS id, *, governance.reveal(member_number) AS member_number_text FROM claims.coverage)", lambda p: ["claims"], map_coverage,
                          {"_id": "id", "patient": "patient_id", "payor": "payer_org", "status": "status"}, None),
     "Invoice": FhirType("Invoice", lambda p: "(SELECT invoice_id AS id, * FROM finance.invoice)", lambda p: ["finance"], map_invoice,
                         {"_id": "id", "patient": "patient_id", "status": "status"}, ("date", "issued_at")),

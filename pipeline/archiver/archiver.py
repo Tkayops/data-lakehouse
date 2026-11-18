@@ -2,18 +2,23 @@
 
 At-least-once: Kafka offsets are committed only after the Iceberg commit succeeds. If a batch is ever written twice,
 (topic, kafka_partition, kafka_offset) identifies the duplicate.
+
+Once a day, between batches, it applies the archive's retention period (retention.py).
 """
 import asyncio
 import datetime as dt
 import json
 import os
+import time
 
 import pyarrow as pa
 from aiokafka import AIOKafkaConsumer
 
+import retention
 from lakehouse import ARROW, catalog, table
 
 BATCH_MAX, WAIT_MS = 5000, 5000
+RETENTION_EVERY_S = 24 * 3600
 
 
 def row(msg, now):
@@ -38,8 +43,16 @@ async def main():
     consumer.subscribe(pattern=r"^src\..*")
     await consumer.start()
     print("archiver: started", flush=True)
+    next_retention = time.monotonic() + 60  # first run a minute after start, then daily
     try:
         while True:
+            if time.monotonic() >= next_retention:
+                next_retention = time.monotonic() + RETENTION_EVERY_S
+                try:
+                    await asyncio.to_thread(retention.run)
+                except Exception as e:  # recorded in audit.pipeline_run; archiving goes on
+                    print(f"archiver: retention failed: {e}", flush=True)
+                tbl = table(catalog())  # retention committed new metadata
             batch = await consumer.getmany(timeout_ms=WAIT_MS, max_records=BATCH_MAX)
             if not batch:
                 continue

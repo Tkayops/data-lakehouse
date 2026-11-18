@@ -1,5 +1,6 @@
 """Backup sidecar. Creates the object-storage buckets, then takes a full base backup at start and every
-BACKUP_INTERVAL_HOURS, deletes backups outside the retention window, and records each run in audit.pipeline_run
+BACKUP_INTERVAL_HOURS, deletes backups outside the retention window (governance.retention_policy, item
+'warehouse backups'; BACKUP_RETENTION when the table cannot be read), and records each run in audit.pipeline_run
 (Prometheus alerts when the last good backup is too old). WAL is archived continuously by the warehouse itself.
 """
 import datetime as dt
@@ -39,6 +40,15 @@ def record(run_id, started, status, details):
                     "-v", f"details={json.dumps(details)}"], input=sql, text=True, check=False)
 
 
+def retention_policy() -> str:
+    """The recovery window from governance.retention_policy, in whole days (at least 1)."""
+    r = subprocess.run(["psql", "-h", "warehouse", "-U", "postgres", "-d", "hdw", "-tAc",
+                        "SELECT greatest(1, ceil(extract(epoch FROM keep) / 86400))::int FROM governance.retention_policy "
+                        "WHERE item = 'warehouse backups'"], capture_output=True, text=True)
+    days = r.stdout.strip()
+    return f"RECOVERY WINDOW OF {days} DAYS" if r.returncode == 0 and days.isdigit() else RETENTION
+
+
 def backup_once():
     run_id, started = f"backup:{uuid.uuid4()}", dt.datetime.now(dt.timezone.utc).isoformat()
     cmd = ["barman-cloud-backup", "--endpoint-url", ENDPOINT, "--gzip", "--immediate-checkpoint",
@@ -47,8 +57,10 @@ def backup_once():
     r = subprocess.run(cmd, capture_output=True, text=True)
     details = {"seconds": round(time.monotonic() - t0, 1), "returncode": r.returncode, "stderr": r.stderr[-800:]}
     if r.returncode == 0:
-        subprocess.run(["barman-cloud-backup-delete", "--endpoint-url", ENDPOINT, "--retention-policy", RETENTION, DEST, SERVER],
-                       capture_output=True, text=True)
+        policy = retention_policy()
+        d = subprocess.run(["barman-cloud-backup-delete", "--endpoint-url", ENDPOINT, "--retention-policy", policy, DEST, SERVER],
+                           capture_output=True, text=True)
+        details.update(retention=policy, retention_returncode=d.returncode)
     record(run_id, started, "success" if r.returncode == 0 else "failed", details)
     print(f"backup: {'success' if r.returncode == 0 else 'FAILED'} in {details['seconds']}s", flush=True)
     return r.returncode == 0

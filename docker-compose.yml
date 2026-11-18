@@ -66,6 +66,9 @@ services:
       HDW_ARCHIVER_PASSWORD: ${HDW_ARCHIVER_PASSWORD}
       HDW_DBT_PASSWORD: ${HDW_DBT_PASSWORD}
       HDW_RESEARCH_KEY: ${HDW_RESEARCH_KEY}
+      # Column encryption key (migration 022), sent as a connection setting so it never appears in a statement.
+      HDW_COLUMN_KEY: ${HDW_COLUMN_KEY:-}
+      PGOPTIONS: "-c hdw.column_key=${HDW_COLUMN_KEY:-}"
     volumes: ["./db:/db:ro"]
     restart: "no"
     networks: [hdw]
@@ -175,6 +178,7 @@ services:
       opa: { condition: service_started }
     environment:
       DB_DSN: postgresql://hdw_api:${HDW_API_PASSWORD}@warehouse:5432/hdw
+      HDW_COLUMN_KEY: ${HDW_COLUMN_KEY:-}       # decrypts national IDs for callers allowed to see them
       OPA_URL: http://opa:8181/v1/data/hdw/authz/decision
       VALKEY_URL: redis://valkey:6379/0
       KAFKA_BOOTSTRAP: kafka:9092
@@ -270,6 +274,7 @@ services:
     profiles: [tools]
     environment:
       EXPORT_DSN: postgresql://hdw_dbt:${HDW_DBT_PASSWORD}@warehouse:5432/hdw
+      PGOPTIONS: "-c hdw.column_key=${HDW_COLUMN_KEY:-}"
       SAMPLES_PER_TYPE: "25"
     volumes: ["./api/app:/srv/app:ro"]
     restart: "no"
@@ -285,6 +290,7 @@ services:
       DBT_HOST: warehouse
       DBT_USER: hdw_dbt
       DBT_PASSWORD: ${HDW_DBT_PASSWORD}
+      PGOPTIONS: "-c hdw.column_key=${HDW_COLUMN_KEY:-}"   # dbt encrypts national IDs (migration 022)
     volumes: ["./pipeline/dbt:/dbt"]
     restart: "no"
     networks: [hdw]

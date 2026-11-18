@@ -113,7 +113,7 @@ Add profiles to the `up` command to start more. Every address binds to `localhos
 | `monitoring` | Prometheus, Grafana, exporters, Alertmanager (emails alerts), Mailpit (laptop mail catcher) | http://localhost:3000; alert emails at http://localhost:8025 | Grafana: `admin`, `GRAFANA_ADMIN_PASSWORD` |
 | `identity` | Keycloak, APISIX gateway; `keycloak-sync` adds anything newer in `hdw-realm.json` to an existing realm | http://localhost:8080 (gateway on :9080) | `admin`, `KEYCLOAK_ADMIN_PASSWORD`; test users in `identity/keycloak/dev-users.env` |
 | `bi` (needs `identity`) | Superset: Health Overview, Costs and Insurance, Clinical Services, Pharmacy, Operations | http://localhost:8088 | A Keycloak test user (`dev.data_engineer` is the Superset admin) |
-| `ml` | MLflow (with sign-in), JupyterHub | http://localhost:5000, http://localhost:8888 | MLflow: `admin`, `MLFLOW_ADMIN_PASSWORD` (also `approver`, `trainer`, `scientist`). JupyterHub: `scientist`, `JUPYTERHUB_DEV_PASSWORD`; or Keycloak with `HDW_JUPYTERHUB_AUTH_MODE=oidc` (role `data_scientist`) |
+| `ml` | MLflow (with sign-in), JupyterHub | http://localhost:5000, http://localhost:8888 | MLflow: `admin`, `MLFLOW_ADMIN_PASSWORD` (also `approver`, `trainer`). JupyterHub: `scientist`, `JUPYTERHUB_DEV_PASSWORD`, after `scripts/add-ml-user.sh scientist` once; or Keycloak with `HDW_JUPYTERHUB_AUTH_MODE=oidc` (role `data_scientist`) |
 | `exchange` (needs `identity` for the gateway) | HAPI FHIR exchange server (no port of its own) | http://localhost:9080/exchange/fhir (through the gateway) | A Keycloak token with the role `partner` |
 
 For example, everything except BI and identity:
@@ -204,6 +204,9 @@ scripts/cdc-check.sh                                                    # insert
 scripts/load-omop-vocab.sh /path/to/athena                              # load OMOP vocabularies, then dbt build --selector ml
 scripts/add-exchange-partner.sh ORG-XYZ "Name"                          # a new exchange partner: client, secret, partition
 scripts/remove-exchange-partner.sh ORG-XYZ                              # offboard one: partition purged, client deleted
+scripts/add-ml-user.sh NAME                                             # a data scientist's own warehouse and MLflow logins
+scripts/remove-ml-user.sh NAME                                          # offboard one (scripts/add-ml-user.sh --list: who has them)
+docker exec hdw-airflow-1 airflow dags trigger hdw_retention_daily      # apply retention now (it runs daily at 04:00)
 docker exec hdw-archiver-1 python verify.py                             # what the raw archive holds
 docker exec hdw-airflow-1 airflow dags trigger hdw_warehouse_build      # run the pipeline now (it also runs every 15 minutes)
 ```
@@ -283,6 +286,12 @@ Kafka 4.4.0, 18 Nov 2026: upgraded from 4.3.2 and built with the Alpine security
 docker compose exec kafka /opt/kafka/bin/kafka-features.sh --bootstrap-server localhost:9092 upgrade --release-version 4.4
 ```
 
+Laptop controls, 18 Nov 2026:
+- **Column encryption** (migration 022): national IDs and insurance member numbers are stored as AES-256 ciphertext (pgcrypto) in the live tables and the patient history. The key, `HDW_COLUMN_KEY` in `.env` (`scripts/init-env.sh` adds it), is never in the database: dbt, the migrations and the API get it as a connection setting, so it appears in no statement or audit log, and every other session reads NULL. Clinicians still see the national ID through the API; data scientists and dashboards never do. Publishing stays incremental (the encryption is deterministic: zero rows rewritten on a rebuild). The change-capture staging copies and the raw archive keep the values as the source sends them. Changing the key: set the new one, restart the API, run dbt.
+- **Retention** (migration 023): one table, `governance.retention_policy`, sets how long each kind of record is kept (access log and publish records 7 years, pipeline and quality logs 2 years, raw archive 7 years, backups 7 days: placeholders until the data protection officer confirms them). Enforced daily by the Airflow DAG `hdw_retention_daily`, the archiver (old rows deleted, snapshots older than 7 days expired, unreferenced files removed from object storage) and the backup sidecar; every run is recorded in `audit.pipeline_run`. Tested on throwaway data: old months and rows deleted, the archive's deleted rows gone from storage.
+- **One login per person on the workbench:** `scripts/add-ml-user.sh` / `remove-ml-user.sh` (see [ml/README.md](ml/README.md)); the shared `scientist` MLflow password and the shared notebook database login are gone. Checked end to end in a real kernel: the notebook ran as `ml_scientist` and MLflow user `scientist`, pgAudit recorded the reads under that login.
+- **Branch protection on `main`:** a pull request with one approval, linear history, no force pushes or deletion. Administrators can still push directly until a second reviewer exists.
+
 Not built in the pilot (planned after it): NiFi for sources without change-data-capture, OpenBao, OpenSearch, Kubernetes manifests and failover, and the bulk export endpoint.
 
 ## Before production
@@ -291,5 +300,6 @@ Not built in the pilot (planned after it): NiFi for sources without change-data-
 - Run 3 Kafka brokers with replication factor 3 and `min.insync.replicas=2`.
 - Set `AUTH_MODE=oidc` on the API, and run OPA as a sidecar in each API pod.
 - Keep secrets in OpenBao instead of `.env`. Turn off Keycloak direct-access grants and delete the dev users.
-- Put MLflow behind Keycloak (oauth2-proxy) instead of its own passwords, and give each notebook user their own MLflow login.
-- Add column encryption for national IDs, mutual TLS for partner systems, and off-site backups with object lock.
+- Put MLflow behind Keycloak (oauth2-proxy) instead of its own passwords.
+- Add mutual TLS for partner systems, and off-site backups with object lock. Confirm the retention periods, and ship the pgAudit log to a log store.
+- Once a second reviewer exists, make branch protection apply to administrators too.

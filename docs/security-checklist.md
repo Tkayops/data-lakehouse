@@ -2,18 +2,19 @@
 
 For the pilot's go/no-go review. Each control has a status, the evidence for it, and a gate: what must be done
 **before real patient data** reaches the test server, and what can wait until **production**. Checked against the code
-on 17 November 2026; the platform holds synthetic data only.
+on 18 November 2026; the platform holds synthetic data only.
 
 **Status:** Done (built and tested) · Partial · Open (not built) · Process (needs people or paperwork, not code)
 
 **Check it yourself:** `scripts/security-check.sh` runs the automated checks below (marked ⚙); add `--live` with the
-services running to probe every entry point. On 17 November: 0 FAIL, 6 WARN, every WARN listed here as Open.
+services running to probe every entry point. On 18 November: 0 FAIL, 3 WARN (dev fallback settings, administrators
+can bypass review on `main`, this laptop's disk is not encrypted), each listed here.
 
 ## Summary
 
 | | Done | Partial | Open | Process |
 |---|---|---|---|---|
-| Controls | 45 | 2 | 9 | 5 |
+| Controls | 48 | 1 | 7 | 5 |
 
 **Before real patient data (go/no-go):** 14 controls are marked **Real data**. Eight are built into real-data mode
 (`compose.realdata.yml`, started with `scripts/realdata.sh`): one-time codes, no test users or password grant,
@@ -36,7 +37,7 @@ assessment and agreements, access review, incident response, staff training).
 | 1.9 | The API accepts Keycloak tokens only | Done (real-data mode) ⚙ | `compose.realdata.yml` sets `AUTH_MODE=oidc`; JupyterHub on Keycloak too | **Real data** |
 | 1.10 | Emergency access (break-glass) is allowed, recorded and alerted | Done | Audit; Prometheus alert `BreakGlassUsed` | |
 | 1.11 | Partners reach only the exchange server: their own Keycloak role, read only, consented records only, and only their own partition | Done | Gateway checks (partner 200, clinician 403, writes refused); one partition per partner, chosen from the org_id in the token: a second test partner got 404 for the first's patient and 403 for its partition; onboarding and offboarding scripts (offboarding purges the partition) | |
-| 1.12 | One login per person everywhere | Partial | Notebook users share the `hdw_ml` database login and the MLflow `scientist` login; MLflow has its own passwords | Production |
+| 1.12 | One login per person everywhere | Done ⚙ | Each data scientist has their own warehouse login (`ml_<name>`, a member of `hdw_ml`, reads audited) and MLflow user with their own experiment: `scripts/add-ml-user.sh`, removed with `scripts/remove-ml-user.sh`, listed with `--list`. JupyterHub hands them to that person's notebook only; no shared login is left. Jobs (training, drift) keep their service logins; MLflow passwords are MLflow's own, but people never see or type them | Production |
 | 1.13 | Regular access review: who holds which role | Process | No review yet | **Real data** |
 
 ## 2. Data protection and privacy
@@ -50,7 +51,7 @@ assessment and agreements, access review, incident response, staff training).
 | 2.5 | Dashboards show aggregates only, counts under 5 hidden | Done | `mart` views; Superset reads `mart` only | |
 | 2.6 | Free-text search refused where text would be masked | Done | API tests | |
 | 2.7 | Impact assessment (DPIA), lawful basis, data-sharing agreement with each partner | Process | Not started | **Real data** |
-| 2.8 | Retention periods for audit, raw archive and backups, enforced | **Open** | Audit table is partitioned by month to make retention cheap; no periods set | Production |
+| 2.8 | Retention periods for audit, raw archive and backups, enforced | Done ⚙ (periods to confirm) | `governance.retention_policy` (migration 023): access log and publish records 7 years, pipeline and quality logs 2 years, raw archive 7 years, backups 7 days. Enforced daily by the DAG `hdw_retention_daily` (whole months dropped), the archiver (rows deleted, snapshots older than 7 days expired, unreferenced files removed) and the backup sidecar; each run in `audit.pipeline_run`. The periods are placeholders until the data protection officer confirms them (2.7); the pgAudit log needs log shipping first (3.7) | Production |
 
 ## 3. Audit and monitoring
 
@@ -82,7 +83,7 @@ assessment and agreements, access review, incident response, staff training).
 |---|---|---|---|---|
 | 5.1 | Object storage encrypts its data (backups, raw archive, models) | Done | `weed server -filer.encryptVolumeData` | |
 | 5.2 | Encrypted disks on the server | **Open** ⚙ | A host setting (LUKS on the data volume), made when the server is set up; `security-check.sh` reports it. This laptop's Docker data is not encrypted | **Real data** |
-| 5.3 | Column encryption for national IDs | **Open** | Planned with pgcrypto | Production |
+| 5.3 | Column encryption for national IDs | Done ⚙ | pgcrypto, migration 022: national IDs and insurance member numbers, in the live tables and the patient history, are AES-256 ciphertext. The key (`HDW_COLUMN_KEY` in `.env`) is never in the database: dbt, the migrations and the API receive it as a connection setting, so it is in no statement or log; any other session reads NULL. The change-capture staging copies and the raw archive keep them as the source sends them (covered by 5.2) | Production |
 | 5.4 | Random secrets per environment; `.env` readable by its owner only; never committed | Done ⚙ | `scripts/init-env.sh`; `.gitignore` | |
 | 5.5 | No service starts on a built-in dev password | Done ⚙ | `scripts/realdata.sh` refuses to start while any secret would fall back to a `-dev-only` value | **Real data** |
 | 5.6 | Secrets in a vault, rotated, per-user database credentials (OpenBao) | **Open** | | Production |
@@ -96,7 +97,7 @@ assessment and agreements, access review, incident response, staff training).
 | 6.3 | Images built here run as a non-root user | Done ⚙ | Dockerfiles | |
 | 6.4 | No usage telemetry leaves the platform (MLflow, Evidently, dbt) | Done | Environment settings in the images | |
 | 6.5 | Vulnerability scan of images and packages | Done ⚙ (findings open) | `scripts/scan-images.sh` (Trivy 0.76.1). After the upgrades on 17 and 18 Nov: 25 critical (from 87), each fixable one with a reason and a date below; [image-scan.md](image-scan.md) | **Real data** (fix or accept the criticals), then every build |
-| 6.6 | Change control: private repository, reviewed changes | Partial | Private repository; no branch protection or required review | Production |
+| 6.6 | Change control: private repository, reviewed changes | Partial ⚙ | Private repository; since 18 Nov `main` needs a pull request with one approval, keeps a linear history and refuses force pushes and deletion. Administrators can still push directly: turn on "include administrators" once a second reviewer exists | Production |
 | 6.7 | Independent penetration test | **Open** | Budgeted yearly | Production |
 
 ### Scan findings (17 November 2026)

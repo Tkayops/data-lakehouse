@@ -67,6 +67,8 @@ services:
       DBT_PORT: "5432"
       DBT_USER: hdw_dbt
       DBT_PASSWORD: ${HDW_DBT_PASSWORD:-}
+      # Column encryption key (migration 022). Only the dbt build task passes it to the warehouse (PGOPTIONS).
+      HDW_COLUMN_KEY: ${HDW_COLUMN_KEY:-}
       DBT_PROFILES_DIR: /opt/hdw/dbt
       # The project is mounted read-only: keep dbt's writable output in the container.
       DBT_TARGET_PATH: /tmp/hdw-dbt/target

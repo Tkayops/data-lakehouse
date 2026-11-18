@@ -61,7 +61,6 @@ services:
       MLFLOW_AUTH_ADMIN_PASSWORD: ${MLFLOW_ADMIN_PASSWORD:?}
       MLFLOW_TRAINER_PASSWORD: ${MLFLOW_TRAINER_PASSWORD:?}
       MLFLOW_APPROVER_PASSWORD: ${MLFLOW_APPROVER_PASSWORD:?}
-      MLFLOW_SCIENTIST_PASSWORD: ${MLFLOW_SCIENTIST_PASSWORD:?}
       MLFLOW_API_PASSWORD: ${MLFLOW_API_PASSWORD:?}
       MLFLOW_MONITOR_PASSWORD: ${MLFLOW_MONITOR_PASSWORD:?}
     depends_on:
@@ -80,14 +79,15 @@ services:
       # Sign-in: dev (one local account) or oidc (Keycloak). Its own setting, so the hub can use Keycloak while
       # the API stays in dev mode; it follows HDW_AUTH_MODE when unset.
       HDW_AUTH_MODE: ${HDW_JUPYTERHUB_AUTH_MODE:-${HDW_AUTH_MODE:-dev}}
-      # Notebooks sign in to MLflow as `scientist` (read everything, run their own experiments).
-      MLFLOW_SCIENTIST_PASSWORD: ${MLFLOW_SCIENTIST_PASSWORD:?}
+      # No shared warehouse or MLflow login: each person's own comes from scripts/add-ml-user.sh (people.py).
+      HDW_ML_DSN: ""
       JUPYTERHUB_DEV_PASSWORD: ${JUPYTERHUB_DEV_PASSWORD:-}
       JUPYTERHUB_OAUTH_CLIENT_SECRET: ${JUPYTERHUB_OAUTH_CLIENT_SECRET:-}
       HDW_KEYCLOAK_PUBLIC_URL: ${HDW_KEYCLOAK_PUBLIC_URL:-http://localhost:8080}
       JUPYTERHUB_PUBLIC_URL: ${JUPYTERHUB_PUBLIC_URL:-http://localhost:8888}
     volumes:
       - ../ml/jupyterhub/jupyterhub_config.py:/srv/jupyterhub/jupyterhub_config.py:ro
+      - ../ml/jupyterhub/people.py:/srv/jupyterhub/people.py:ro
       - ../ml/notebooks:/srv/ml/notebooks:ro
       - ../ml/lib:/srv/ml/lib:ro
       - jupyterhub-state:/srv/jupyterhub/state

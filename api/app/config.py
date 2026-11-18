@@ -6,6 +6,7 @@ from pydantic_settings import BaseSettings
 class Settings(BaseSettings):
     db_dsn: str
     db_read_dsn: str | None = None          # read replica; defaults to db_dsn
+    hdw_column_key: str = ""                # decrypts national IDs (migration 022); without it they stay hidden
     opa_url: str = "http://opa:8181/v1/data/hdw/authz/decision"
     opa_timeout_s: float = 0.5
     valkey_url: str = "redis://valkey:6379/0"

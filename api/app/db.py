@@ -65,8 +65,10 @@ class Database:
         self._lock = asyncio.Lock()
 
     async def start(self):
-        common = dict(min_size=1, max_size=10, init=_init_connection, server_settings={
-            "application_name": "hdw-api", "statement_timeout": str(self.s.statement_timeout_ms)})
+        settings = {"application_name": "hdw-api", "statement_timeout": str(self.s.statement_timeout_ms)}
+        if self.s.hdw_column_key:  # sent at connection start, so it never appears in a statement or the pgAudit log
+            settings["hdw.column_key"] = self.s.hdw_column_key
+        common = dict(min_size=1, max_size=10, init=_init_connection, server_settings=settings)
         self.pool = await asyncpg.create_pool(self.s.db_dsn, **common)
         self.read_pool = (await asyncpg.create_pool(self.s.db_read_dsn, **common)
                           if self.s.db_read_dsn and self.s.db_read_dsn != self.s.db_dsn else self.pool)

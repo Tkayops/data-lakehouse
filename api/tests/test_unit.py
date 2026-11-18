@@ -25,6 +25,14 @@ def test_no_mask_keeps_everything():
     assert removed == [] and len(exprs) == len(COLS)
 
 
+def test_encrypted_national_id_is_decrypted_only_when_not_masked():
+    cols = {"national_id": {"type": "bytea", "pii_tag": "national_id"}, "sex": {"type": "text", "pii_tag": None}}
+    exprs, removed = select_expressions(cols, list(cols), set(), quote_ident)
+    assert exprs[0] == 'governance.reveal(t."national_id") AS "national_id"' and removed == []
+    exprs, removed = select_expressions(cols, list(cols), MASKED, quote_ident)
+    assert removed == ["national_id"] and exprs == ['t."sex"']
+
+
 def test_cannot_filter_on_masked_column():
     assert not filter_allowed(COLS, "patient_id", {"patient_id"})
     assert filter_allowed(COLS, "sex", MASKED)
@@ -48,11 +56,12 @@ def test_fhir_ids_round_trip():
 
 
 def test_patient_mapping_deidentified():
-    row = {"patient_id": "P1", "research_id": "R1", "given_name": "Amina", "family_name": "Diallo", "national_id": "123",
+    row = {"patient_id": "P1", "research_id": "R1", "given_name": "Amina", "family_name": "Diallo", "national_id_text": "123",
            "birth_date": date(1980, 5, 1), "sex": "female", "phone": "+000 555 0001", "email": "a@example.org",
            "address_line": "1 Example Road", "city": "Northtown", "home_facility_id": "F001", "confidentiality": "N", "sensitivity": []}
     full = fhir.map_patient(row, set())
     assert full["id"] == "P1" and full["name"][0]["family"] == "Diallo" and full["birthDate"] == "1980-05-01"
+    assert {"system": "urn:hdw:national-id", "value": "123"} in full["identifier"]
     deid = fhir.map_patient(row, MASKED | {"patient_id"})
     assert deid["id"] == "R1" and "name" not in deid and "telecom" not in deid and "address" not in deid
     assert deid["birthDate"] == "1980"

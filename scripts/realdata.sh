@@ -18,6 +18,7 @@ for var in $(grep -h -o -E '\$\{[A-Z_]+:-[^}]*dev-only\}' docker-compose.yml com
   need "$var" "it would fall back to a dev value"
   value_has "$var" "dev-only" && problems="$problems\n  - $var still holds a dev value"
 done
+need HDW_COLUMN_KEY "encrypts national IDs: scripts/init-env.sh adds it"
 need HDW_KEYCLOAK_PUBLIC_URL "https://<host>:8443"
 value_has HDW_KEYCLOAK_PUBLIC_URL "=https://" || problems="$problems\n  - HDW_KEYCLOAK_PUBLIC_URL must start with https://"
 need HDW_PUBLIC_HOST "the server's name, as in its certificate"

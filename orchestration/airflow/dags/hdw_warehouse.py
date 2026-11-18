@@ -168,6 +168,8 @@ def hdw_warehouse_build():
     dbt_build = BashOperator(
         task_id="dbt_build",
         bash_command=(
+            # The column key reaches the warehouse as a connection setting; the rendered command shows only its name.
+            'PGOPTIONS="-c hdw.column_key=$HDW_COLUMN_KEY" '
             f"dbt build --project-dir {DBT_DIR} --profiles-dir {DBT_DIR} --target prod"
             f" && echo {DBT_OK_MARKER}"
         ),

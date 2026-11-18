@@ -3,6 +3,8 @@
 # Then gives the service roles their login passwords from the environment.
 # Runs inside the postgres image (psql available). Connection comes from PGHOST/PGUSER/PGPASSWORD/PGDATABASE.
 set -eu
+# National IDs are encrypted with HDW_COLUMN_KEY (migration 022); compose passes it in PGOPTIONS.
+: "${HDW_COLUMN_KEY:?is not set: run scripts/init-env.sh, which adds it to .env}"
 
 psql -v ON_ERROR_STOP=1 -q -c "CREATE TABLE IF NOT EXISTS public.schema_migration (version text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())"
 

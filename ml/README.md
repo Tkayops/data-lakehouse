@@ -14,7 +14,8 @@ the first model: 30-day readmission risk at discharge.
 | `lib/hdw_ml.py` | `read_sql(...)`: query the warehouse as `hdw_ml` from a notebook or a job. |
 | `readmission/train.py` | Trains, evaluates, writes the model card and registers `readmission_30d` as `candidate`. |
 | `readmission/approve.py` | The human approval step (service `ml-approve`): copies a reviewed version into `readmission_30d_production` as `champion` and records who and why. |
-| `mlflow/bootstrap_users.py` | MLflow users and permissions (service `mlflow-init`): `trainer`, `approver`, `scientist`. |
+| `mlflow/bootstrap_users.py` | MLflow users and permissions (service `mlflow-init`): `trainer`, `approver`, `api`, `monitor`; each data scientist's own user (`--person`). |
+| `jupyterhub/people.py` | Each data scientist's own warehouse and MLflow logins, kept in the hub's state volume (root only). |
 | `notebooks/` | Example notebooks, copied into each user's home on first start. |
 | `tests/e2e_workbench.py` | Signs in, runs the example notebook in a real kernel, and checks access and network isolation. |
 
@@ -24,11 +25,19 @@ the first model: 30-day readmission risk at discharge.
 COMPOSE_PROFILES=core,pipeline,ml docker compose up -d        # MLflow on :5000, JupyterHub on :8888
 docker compose --profile core --profile tools run --rm dbt build --selector ml       # rebuild the ML zone now
 COMPOSE_PROFILES=core,ml,ml-jobs docker compose run --rm ml-train                    # train and register
+scripts/add-ml-user.sh scientist                                                    # a person's own logins (once per person)
 docker compose exec -T jupyterhub python3 - < ml/tests/e2e_workbench.py              # end-to-end check
 ```
 
 Airflow rebuilds the ML zone after every successful 15-minute warehouse build (task `ml_features`). It never
 blocks a publish. Dev sign-in to JupyterHub: user `scientist`, password `JUPYTERHUB_DEV_PASSWORD` in `.env`.
+
+**One login per person.** Every data scientist needs their own logins before their first notebook server starts:
+`scripts/add-ml-user.sh NAME` (NAME as they sign in to JupyterHub) creates a warehouse login `ml_<name>` (a member
+of `hdw_ml`: schemas ml and mart, read-only, every read audited by pgAudit) and an MLflow user `NAME` that manages
+its own experiment `notebooks/NAME`; JupyterHub gives both to that person's notebook server only. No password is
+printed or stored in the repository. `scripts/remove-ml-user.sh NAME` offboards a person; `--list` shows who has
+logins, for the access review. The training and drift jobs keep their service logins.
 
 ## Rules the ML zone follows
 
@@ -70,7 +79,7 @@ MLflow has sign-in (basic auth; passwords in `.env`), and the separation is enfo
 |---|---|---|
 | `trainer` | the training job (`ml-train`) | edit experiment `readmission-30d` and model `readmission_30d` |
 | `approver` | the person approving (`ml-approve`) | change `readmission_30d_production`; tag `readmission_30d` versions |
-| `scientist` | notebooks | read everything; create and run their own experiments |
+| one per person | that person's notebooks (`scripts/add-ml-user.sh`) | read everything; manage their own experiment `notebooks/<name>`; create and run others |
 | `api` | the Data API | read the approved model to score stays |
 | `monitor` | the drift job (`ml-drift`) | read models; write experiment `readmission-30d-monitoring` |
 | `admin` | administration | everything |
@@ -117,8 +126,7 @@ an alert fails so it shows in Airflow.
 - JupyterHub signs in through Keycloak with `HDW_JUPYTERHUB_AUTH_MODE=oidc` (tested 17 Nov 2026: role
   `data_scientist` in, `data_engineer` in as admin, others refused). The default stays the one local `scientist`
   account. `keycloak-sync` adds the `jupyterhub` client to a realm created before it existed.
-- Notebooks share one MLflow login, `scientist`.
-- All notebook users share the `hdw_ml` database login; queries carry the user's name (`application_name`), but
-  production should issue per-user credentials (OpenBao dynamic secrets).
+- Each person's warehouse and MLflow passwords are long-lived until `scripts/add-ml-user.sh` is run again;
+  production should issue short-lived ones (OpenBao dynamic secrets) and put MLflow behind Keycloak.
 - Notebook servers are processes in one container. Container memory is capped at 1.5 GB, and servers idle for an
   hour are stopped.

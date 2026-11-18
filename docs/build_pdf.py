@@ -631,15 +631,16 @@ story += [table([["Requirement", "Control", "Status"],
                  ["Integrity", "dbt tests, write-audit-publish, Provenance per batch, nightly reconciliation, FHIR validation", "Built, tested"],
                  ["Scanned documents", "Originals kept in the raw lake; OCR text tagged as free text and masked; low-confidence pages reviewed by a person", "Planned"],
                  ["Encryption in transit", "Real-data mode: one TLS proxy (TLS 1.2+, HSTS) in front of every web service, all other ports closed; warehouse TLS in every mode; mutual TLS for partners later", "Built, tested"],
-                 ["Encryption at rest", "Object storage encrypts backups, the archive and models; encrypted server disks (set up with the server); pgcrypto for national IDs later", "Object storage built; disks with the server"],
+                 ["Encryption at rest", "Object storage encrypts backups, the archive and models; national IDs and member numbers encrypted in the warehouse (pgcrypto, key kept outside the database); encrypted server disks (set up with the server)", "Built, tested; disks with the server"],
+                 ["Retention", "One policy table sets how long each kind of record is kept; enforced daily on audit tables, the raw archive (files removed from storage too) and backups; periods to be confirmed by the data protection officer", "Built, tested"],
                  ["Secrets", "Random secrets per environment; OpenBao in production", "Local only"],
                  ["Availability and recovery", "WAL archiving and nightly backups with a tested restore drill; replica, DR site and object lock in production", "Backups built; failover planned"],
                  ["Monitoring and alerting", "13 Prometheus alerts (outages, stale pipeline or backup, audit or policy failures, break-glass, denial spikes), emailed by Alertmanager", "Built, tested"],
                  ["AI and ML", "De-identified, consent-filtered training data; notebooks on an isolated network; model approval recorded; prediction reads audited", "Built, tested; predictions stored and audited; drift checked weekly"]],
                 [0.2, 0.58, 0.22], bold_first=True),
           P("These controls map to the HIPAA Security Rule, GDPR and most national health-data laws.", "small"),
-          P("**Security checklist** (`docs/security-checklist.md`, 17 November 2026): 61 controls, each with its status, evidence "
-            "and gate. 45 are done, 2 partial, 9 open and 5 need people or paperwork. Of the 14 that gate real patient data, "
+          P("**Security checklist** (`docs/security-checklist.md`, 18 November 2026): 61 controls, each with its status, evidence "
+            "and gate. 48 are done, 1 partial, 7 open and 5 need people or paperwork. Of the 14 that gate real patient data, "
             "eight are built into **real-data mode** (`compose.realdata.yml`, started with `scripts/realdata.sh`, whose "
             "pre-flight refuses dev secrets and plain addresses): one-time codes for every person, no test users or password "
             "grant, Keycloak-only tokens, TLS, database session audit, alert email and the image scan. Left: encrypted "
@@ -671,7 +672,7 @@ story += [P("From 1,614 admissions: 80 excluded for refused research use, 263 fo
 story += H2("Workbench and isolation")
 story += bullets([
     "**JupyterHub** (port 8888): one Unix account and home directory per user; Keycloak sign-in for the data_scientist role; idle notebooks stop after an hour.",
-    "**Database access:** login `hdw_ml` reads only `ml` and `mart`, read-only by default, with a 5-minute statement limit. Each query is tagged with the user's name.",
+    "**Database access:** each person has their own login (`ml_<name>`, set up with `scripts/add-ml-user.sh`), a member of `hdw_ml`: reads only `ml` and `mart`, read-only, with a 5-minute statement limit; pgAudit records every read under the person's login. Each person also has their own MLflow user.",
     "**Own network:** notebooks reach the curated database (as hdw_ml), MLflow and Keycloak only. Kafka (identifiable change events), the API, OPA, object storage and the sources are unreachable, which was tested from a live notebook.",
     "**MLflow** (port 5000): experiments and the model registry. Metadata in the metadata database, artifacts in object storage under a key limited to one bucket; artifacts pass through the MLflow server, so notebooks hold no storage key. Usage telemetry is off.",
 ])
@@ -857,6 +858,9 @@ story += [table([["Suite", "Tests", "Covers", "Result"],
                  ["Keycloak sync", "2 runs", "Added 14 scopes, the JupyterHub and exchange clients to the existing realm; a second run changed nothing", "Pass"],
                  ["JupyterHub Keycloak sign-in", "3", "Data scientist in, data engineer in as admin, clinician refused", "All pass"],
                  ["MLflow permissions", "8", "Anonymous refused; scientist reads and runs own experiments; trainer refused every change to the production model", "All pass"],
+                 ["Column encryption", "6", "All 2,000 national IDs and 1,430 member numbers encrypted and decrypt to the original; a wrong key fails loudly; no key reads NULL; a rebuild rewrites no row; clinician sees the national ID through the API, data scientist does not", "All pass"],
+                 ["Retention", "5", "Old access-log months and old pipeline runs deleted, a missing future month created (test transaction, rolled back); archive: rows older than the period deleted and their files gone from storage (scratch table); backups pruned to the policy window", "All pass"],
+                 ["Per-person workbench logins", "4", "Notebook runs as its own warehouse login and MLflow user, reads audited under that login; a person without logins gets no server; offboarding drops both logins", "All pass"],
                  ["OMOP vocabulary mapping", "1", "Local test concepts: ICD-10 mapped through Maps to, LOINC and units directly, ATC as source concept; loader read Athena-format files", "Pass"],
                  ["Superset charts", "41", "Every chart's query, as the read-only BI login", "All return data"],
                  ["Workbench end to end", "1", "Sign-in, example notebook in a real kernel, 5 identifiable schemas refused, 7 services unreachable", "Pass"],
@@ -991,7 +995,8 @@ story += [table([["Variable", "Used by", "Purpose"],
                  ["JUPYTERHUB_DEV_PASSWORD, JUPYTERHUB_OAUTH_CLIENT_SECRET", "jupyterhub", "Dev sign-in password; Keycloak client secret for oidc mode"],
                  ["HAPI_DB_PASSWORD, HDW_EXCHANGE_PARTNER_ORG", "fhir-exchange, exchange-load", "Exchange server's database login; the partner whose view is copied"],
                  ["HDW_EXCHANGE_CLIENT_SECRET", "keycloak, exchange-load, airflow", "Secret of the exchange loader's Keycloak service client"],
-                 ["MLFLOW_ADMIN / TRAINER / APPROVER / SCIENTIST_PASSWORD, MLFLOW_SECRET_KEY", "mlflow, ml jobs, jupyterhub", "MLflow sign-in: one login per role; the key signs sessions"],
+                 ["MLFLOW_ADMIN / TRAINER / APPROVER / API / MONITOR_PASSWORD, MLFLOW_SECRET_KEY", "mlflow, ml jobs, api", "MLflow sign-in: one login per service role; the key signs sessions. Each data scientist's own logins are not in .env (scripts/add-ml-user.sh)"],
+                 ["HDW_COLUMN_KEY", "migrate, dbt, api, airflow", "Encrypts national IDs and member numbers in the warehouse; never stored in the database"],
                  ["HDW_JUPYTERHUB_AUTH_MODE", "jupyterhub", "dev (one local account) or oidc (Keycloak); defaults to HDW_AUTH_MODE"],
                  ["HDW_PUBLIC_HOST, HDW_KEYCLOAK_PUBLIC_URL", "real-data mode", "The server's name (as in its certificate) and Keycloak's HTTPS address"],
                  ["HDW_ALERT_SMTP, HDW_ALERT_EMAIL_FROM / TO, HDW_ALERT_SMTP_USER / PASSWORD", "alertmanager", "Where alert emails go; real-data mode requires a real mail server"]],

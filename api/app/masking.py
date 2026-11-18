@@ -12,6 +12,8 @@ def select_expressions(columns: dict[str, dict], wanted: list[str], mask_tags: s
         q = quote(name)
         if tag in mask_tags and tag in REMOVED:
             removed.append(name)
+        elif tag == "national_id" and columns[name]["type"] == "bytea":
+            exprs.append(f"governance.reveal(t.{q}) AS {q}")  # stored encrypted (migration 022)
         elif tag == "birth_date" and "birth_date" in mask_tags:
             exprs.append(f"extract(year from t.{q})::int AS {q}")
         elif tag == "patient_id" and "patient_id" in mask_tags:

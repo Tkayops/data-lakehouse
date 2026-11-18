@@ -2,7 +2,7 @@
 
     docker compose exec -T jupyterhub python3 - < ml/tests/e2e_workbench.py
 
-Signs in as `scientist`, starts a notebook server, and runs code in a real kernel: the example notebook,
+Signs in as `scientist` (set up first with scripts/add-ml-user.sh scientist), starts a notebook server, and runs code in a real kernel: the example notebook,
 the hdw_ml access rules, and the network isolation of the hdw-ml network. Stops the server afterwards.
 Prints results only; the password is read from the environment and never printed.
 """
@@ -30,6 +30,7 @@ with psycopg.connect(dsn) as conn:
     out["mart_rows"] = conn.execute("select count(*) from mart.inpatient_monthly").fetchone()[0]
     out["app_name"] = conn.execute("select current_setting('application_name')").fetchone()[0]
     out["read_only"] = conn.execute("show default_transaction_read_only").fetchone()[0]
+    out["db_login"] = conn.execute("select current_user").fetchone()[0]  # the person's own, not hdw_ml
 for table in ["core.patient", "clinical_inpatient.admission", "governance.consent", "audit.audit_event", "staging.ehr_patients"]:
     try:
         with psycopg.connect(dsn) as conn:
@@ -44,6 +45,9 @@ for host, port in [("kafka", 9092), ("api", 8000), ("opa", 8181), ("objectstore"
     except Exception as e:
         out[f"{host}:{port}"] = "unreachable (" + type(e).__name__ + ")"
 out["mlflow"] = urllib.request.urlopen("http://mlflow:5000/health", timeout=5).status
+import mlflow
+out["mlflow_login"] = os.environ["MLFLOW_TRACKING_USERNAME"]
+out["mlflow_experiments_visible"] = len(mlflow.MlflowClient().search_experiments())
 print("CHECKS " + __import__("json").dumps(out))
 '''
 

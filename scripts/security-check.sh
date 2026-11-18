@@ -70,6 +70,26 @@ if [ -z "$rd" ]; then fail "compose.realdata.yml does not load"; else
 fi
 grep -q 'shared_preload_libraries=pg_stat_statements,pgaudit' docker-compose.yml && [ -f db/migrations/021_pgaudit.sql ] \
   && pass "pgAudit records direct database sessions (per login, values not logged)" || fail "pgAudit is not set up"
+# Data at rest and retention (checklist 5.3, 2.8) and per-person notebook logins (1.12).
+grep -q '^HDW_COLUMN_KEY=.' .env 2>/dev/null && [ -f db/migrations/022_column_encryption.sql ] \
+  && pass "national IDs and member numbers are stored encrypted; the key is in .env, never in the database" \
+  || fail "HDW_COLUMN_KEY is not set in .env (scripts/init-env.sh adds it): national IDs cannot be encrypted"
+[ -f db/migrations/023_retention.sql ] && [ -f orchestration/airflow/dags/hdw_retention.py ] && grep -q 'retention.run' pipeline/archiver/archiver.py \
+  && grep -q 'retention_policy' db/backup/backup.py \
+  && pass "retention periods (governance.retention_policy) are enforced daily: audit tables, raw archive, backups" \
+  || fail "retention is not enforced everywhere (migration 023, DAG hdw_retention_daily, archiver, backup sidecar)"
+grep -q 'HDW_ML_DSN: ""' compose/ml.yml && ! grep -q 'MLFLOW_SCIENTIST_PASSWORD' compose/ml.yml ml/jupyterhub/jupyterhub_config.py \
+  && pass "notebooks sign in to the warehouse and MLflow as the person (scripts/add-ml-user.sh), not a shared login" \
+  || fail "notebooks still use a shared warehouse or MLflow login"
+# Change control (6.6): branch protection on main, read through the GitHub CLI when it is signed in.
+prot=$(gh api "repos/{owner}/{repo}/branches/main/protection" --jq '[.required_pull_request_reviews.required_approving_review_count // 0, .enforce_admins.enabled, .allow_force_pushes.enabled] | @tsv' 2>/dev/null || true)
+case "$prot" in
+  '') warn "branch protection on main: could not read it (gh not signed in, or main is not protected)" ;;
+  0*) fail "main does not require a reviewed pull request" ;;
+  *"	true	false") pass "main needs a reviewed pull request, for administrators too; no force pushes" ;;
+  *"	false	false") warn "main needs a reviewed pull request, but administrators can push directly: turn on 'include administrators' once there is a second reviewer" ;;
+  *) fail "main allows force pushes" ;;
+esac
 grep -q 'alertmanagers' monitoring/prometheus/prometheus.yml && grep -q '^  alertmanager:' compose/monitoring.yml \
   && pass "Prometheus alerts are routed by email through Alertmanager" || fail "alerts are not routed to anyone"
 # Disks: the volume holding Docker's data (the warehouse, backups, everything) should be encrypted.
