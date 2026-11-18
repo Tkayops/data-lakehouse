@@ -42,6 +42,9 @@ services:
   opensearch:
     ports: !reset []                    # auditors search through the Data API (GET /api/v1/audit/search)
 
+  openbao:
+    ports: !reset []                    # services reach it inside Docker; key holders unseal it with docker compose exec
+
   apisix:
     ports: !reset []
     environment:
