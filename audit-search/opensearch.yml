@@ -1,0 +1,26 @@
+# OpenSearch for audit search (profile audit-search, compose/audit-search.yml): one node, security plugin on, HTTPS
+# and node transport with the local CA's certificate (scripts/make-certs.sh: certs/opensearch). No demo configuration.
+cluster.name: hdw-audit
+node.name: opensearch
+network.host: 0.0.0.0
+discovery.type: single-node
+bootstrap.memory_lock: false
+
+plugins.security.ssl.transport.pemcert_filepath: certs/node.crt
+plugins.security.ssl.transport.pemkey_filepath: certs/node.key
+plugins.security.ssl.transport.pemtrustedcas_filepath: certs/ca.crt
+plugins.security.ssl.transport.enforce_hostname_verification: false
+plugins.security.ssl.http.enabled: true
+plugins.security.ssl.http.pemcert_filepath: certs/node.crt
+plugins.security.ssl.http.pemkey_filepath: certs/node.key
+plugins.security.ssl.http.pemtrustedcas_filepath: certs/ca.crt
+plugins.security.nodes_dn: ["CN=opensearch"]
+# The security index is created from config/opensearch-security on first start (internal_users.yml is written by
+# entrypoint.sh, with only the admin user); audit-search-init then adds the roles and users over the REST API.
+plugins.security.allow_default_init_securityindex: true
+plugins.security.restapi.roles_enabled: ["all_access"]
+plugins.security.system_indices.enabled: true
+# OpenSearch records who searched the audit trail, in its own security-auditlog-* indices.
+plugins.security.audit.type: internal_opensearch
+plugins.security.audit.config.disabled_rest_categories: ["AUTHENTICATED", "GRANTED_PRIVILEGES"]
+plugins.security.audit.config.disabled_transport_categories: ["AUTHENTICATED", "GRANTED_PRIVILEGES"]

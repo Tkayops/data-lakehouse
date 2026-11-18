@@ -39,6 +39,9 @@ services:
       PREDICTION_ALLOW_CANDIDATE: "false"
       OIDC_ISSUER: ${HDW_KEYCLOAK_PUBLIC_URL:?set HDW_KEYCLOAK_PUBLIC_URL=https://<host>:8443 in .env}/realms/hdw
 
+  opensearch:
+    ports: !reset []                    # auditors search through the Data API (GET /api/v1/audit/search)
+
   apisix:
     ports: !reset []
     environment:

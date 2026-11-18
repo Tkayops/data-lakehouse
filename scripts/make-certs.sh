@@ -3,6 +3,7 @@
 # warehouse database in every mode). Writes ./certs, which git ignores, and never overwrites existing files:
 #   certs/ca/      the authority's key and certificate: stays on this machine, never mounted into a container
 #   certs/server/  server.crt, server.key and ca.crt: what the warehouse and the TLS proxy read
+#   certs/opensearch/  node.crt, node.key (PKCS#8) and ca.crt: OpenSearch (profile audit-search)
 #
 #   scripts/make-certs.sh                       names: localhost and the service names inside Docker
 #   HDW_PUBLIC_HOST=data.hospital.example scripts/make-certs.sh   adds the server's own name
@@ -29,6 +30,21 @@ if [ ! -f server/server.key ]; then
   rm -f server.csr server.ext
   cp ca/ca.crt server/ca.crt
   echo "made certs/server/server.crt for: $san"
+fi
+# Audit search (profile audit-search): OpenSearch's own certificate, for its HTTPS port and node transport.
+# OpenSearch reads only PKCS#8 keys.
+if [ ! -f opensearch/node.key ]; then
+  mkdir -p opensearch
+  openssl req -newkey rsa:3072 -nodes -keyout opensearch/node.rsa -out opensearch.csr -subj "/CN=opensearch" 2>/dev/null
+  printf 'subjectAltName=DNS:opensearch,DNS:localhost,IP:127.0.0.1\nextendedKeyUsage=serverAuth,clientAuth\nkeyUsage=critical,digitalSignature,keyEncipherment\n' > opensearch.ext
+  openssl x509 -req -in opensearch.csr -CA ca/ca.crt -CAkey ca/ca.key -CAcreateserial -days 397 -out opensearch/node.crt \
+    -extfile opensearch.ext 2>/dev/null
+  openssl pkcs8 -topk8 -nocrypt -in opensearch/node.rsa -out opensearch/node.key
+  rm -f opensearch.csr opensearch.ext opensearch/node.rsa
+  cp ca/ca.crt opensearch/ca.crt
+  chmod 600 opensearch/node.key
+  chmod 644 opensearch/node.crt opensearch/ca.crt
+  echo "made certs/opensearch/node.crt (audit search)"
 fi
 chmod 600 ca/ca.key server/server.key
 chmod 644 ca/ca.crt server/server.crt server/ca.crt

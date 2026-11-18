@@ -1,0 +1,72 @@
+# Audit search (profile audit-search, checklist 3.7): OpenSearch holds the audit trail for investigations, and Fluent
+# Bit ships it there: the Data API's audit events (from Kafka) and the database session audit (pgAudit lines from the
+# warehouse's log files). Auditors search both through the Data API (GET /api/v1/audit/search). Indices are deleted
+# after 7 years (ISM policy, audit-search/init.sh).
+#
+#   docker compose --profile core --profile audit-search up -d
+#
+# Included from ../docker-compose.yml; relative paths resolve against this directory (compose/).
+
+services:
+  opensearch:
+    image: opensearchproject/opensearch:3.8.0
+    profiles: [audit-search]
+    restart: unless-stopped
+    entrypoint: ["/hdw/entrypoint.sh"]
+    command: ["opensearch"]
+    environment:
+      OPENSEARCH_ADMIN_PASSWORD: ${OPENSEARCH_ADMIN_PASSWORD:-}
+      OPENSEARCH_JAVA_OPTS: "-Xms512m -Xmx512m"
+    volumes:
+      - opensearch-data:/usr/share/opensearch/data
+      - ../audit-search/opensearch.yml:/usr/share/opensearch/config/opensearch.yml:ro
+      - ../audit-search/entrypoint.sh:/hdw/entrypoint.sh:ro
+      - ../certs/opensearch:/usr/share/opensearch/config/certs:ro
+    ports: ["${HDW_BIND_ADDR:-127.0.0.1}:9200:9200"]
+    mem_limit: 1280m
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s -o /dev/null -w '%{http_code}' --cacert /usr/share/opensearch/config/certs/ca.crt https://localhost:9200/ | grep -q 401"]
+      interval: 10s
+      timeout: 5s
+      retries: 40
+      start_period: 30s
+    networks: [hdw]
+
+  audit-search-init:
+    # Roles, users, the 7-year retention policy and index template (audit-search/init.sh). Runs on every `up`, exits.
+    image: opensearchproject/opensearch:3.8.0
+    profiles: [audit-search]
+    entrypoint: ["/bin/sh", "/hdw/init.sh"]
+    environment:
+      OPENSEARCH_ADMIN_PASSWORD: ${OPENSEARCH_ADMIN_PASSWORD:-}
+      OPENSEARCH_SHIPPER_PASSWORD: ${OPENSEARCH_SHIPPER_PASSWORD:-}
+      OPENSEARCH_AUDITOR_PASSWORD: ${OPENSEARCH_AUDITOR_PASSWORD:-}
+    volumes:
+      - ../audit-search/init.sh:/hdw/init.sh:ro
+      - ../certs/opensearch/ca.crt:/certs/ca.crt:ro
+    depends_on:
+      opensearch: { condition: service_healthy }
+    restart: "no"
+    networks: [hdw]
+
+  fluent-bit:
+    image: fluent/fluent-bit:5.1.4
+    profiles: [audit-search]
+    restart: unless-stopped
+    command: ["/fluent-bit/bin/fluent-bit", "-c", "/hdw/fluent-bit.yaml"]
+    environment:
+      OPENSEARCH_SHIPPER_PASSWORD: ${OPENSEARCH_SHIPPER_PASSWORD:-}
+    volumes:
+      - ../audit-search/fluent-bit.yaml:/hdw/fluent-bit.yaml:ro
+      - ../certs/opensearch/ca.crt:/certs/ca.crt:ro
+      - warehouse-logs:/pglogs:ro
+      - fluent-bit-state:/state
+    depends_on:
+      audit-search-init: { condition: service_completed_successfully }
+      kafka: { condition: service_healthy }
+    mem_limit: 256m
+    networks: [hdw]
+
+volumes:
+  opensearch-data:
+  fluent-bit-state:

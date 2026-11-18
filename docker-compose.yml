@@ -12,6 +12,7 @@ include:
   - compose/monitoring.yml     # Prometheus, Grafana, exporters
   - compose/ml.yml             # MLflow, JupyterHub, training job (phase 2)
   - compose/exchange.yml       # HAPI FHIR exchange server and its loader (phase 3)
+  - compose/audit-search.yml   # OpenSearch and Fluent Bit: audit search for investigations
 
 x-pg-health: &pg-health
   interval: 5s
@@ -39,9 +40,15 @@ services:
                -c max_connections=80 -c log_min_duration_statement=1000 -c jit=off -c hba_file=/etc/hdw/pg_hba.conf
                -c archive_mode=on -c archive_timeout=60
                -c 'archive_command=barman-cloud-wal-archive --endpoint-url http://objectstore:8333 --gzip s3://hdw-backups/warehouse warehouse %p'
+               -c logging_collector=on -c log_destination=stderr,jsonlog -c log_directory=/var/log/postgresql/hdw
+               -c log_filename=postgresql-%a.log -c log_rotation_age=1d -c log_rotation_size=0 -c log_truncate_on_rotation=on
+               -c log_file_mode=0644
+    # The server log (with the pgAudit lines) goes to files, a week of them: postgresql-<day>.log to read
+    # (scripts/warehouse-log.sh) and postgresql-<day>.json, which Fluent Bit ships to OpenSearch (profile audit-search).
     ports: ["127.0.0.1:5433:5432"]
     volumes:
       - warehouse-data:/var/lib/postgresql
+      - warehouse-logs:/var/log/postgresql/hdw
       # TLS: scripts/make-certs.sh writes certs/server; the start-up wrapper turns TLS on when it is there.
       - ./certs/server:/tls:ro
     healthcheck: { test: ["CMD-SHELL", "pg_isready -U postgres -d hdw"], <<: *pg-health }
@@ -217,6 +224,11 @@ services:
     environment:
       DB_DSN: postgresql://hdw_api:${HDW_API_PASSWORD}@warehouse:5432/hdw
       HDW_COLUMN_KEY: ${HDW_COLUMN_KEY:-}       # decrypts national IDs for callers allowed to see them
+      # Audit search (profile audit-search): the API reads OpenSearch as `auditor`, for GET /api/v1/audit/search.
+      OPENSEARCH_URL: https://opensearch:9200
+      OPENSEARCH_USER: auditor
+      OPENSEARCH_PASSWORD: ${OPENSEARCH_AUDITOR_PASSWORD:-}
+      OPENSEARCH_CA: /certs/server/ca.crt
       OPA_URL: http://opa:8181/v1/data/hdw/authz/decision
       VALKEY_URL: redis://valkey:6379/0
       KAFKA_BOOTSTRAP: kafka:9092
@@ -236,7 +248,9 @@ services:
       # Dev only: score with the newest unapproved candidate when no version is approved (results say so).
       PREDICTION_ALLOW_CANDIDATE: ${HDW_PREDICTION_ALLOW_CANDIDATE:-false}
     ports: ["127.0.0.1:8000:8000"]
-    volumes: ["api-exports:/exports"]   # bulk export ($export) files, deleted after 24 hours
+    volumes:
+      - api-exports:/exports            # bulk export ($export) files, deleted after 24 hours
+      - ./certs/server:/certs/server:ro   # the local CA (ca.crt), which signs OpenSearch's certificate
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
       interval: 10s
@@ -362,6 +376,7 @@ networks:
 
 volumes:
   api-exports:
+  warehouse-logs:
   warehouse-replica-data:
   objectstore-data:
   warehouse-data:

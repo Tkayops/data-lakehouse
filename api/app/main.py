@@ -15,6 +15,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from urllib.parse import urlencode
 
+import httpx
 import redis.asyncio as redis
 from cryptography.fernet import Fernet, InvalidToken
 from fastapi import FastAPI, Request
@@ -833,6 +834,54 @@ async def fhir_note_read(request: Request, ctx: Ctx, rid: str):
     await audit(request, ctx, "success", kind="fhir", rtype="DocumentReference", decision=decision,
                 patient=r["patient_id"], count=1)
     return respond(fhir.map_note(r, set(decision.get("mask_tags") or [])), media_type=FHIR_JSON)
+
+
+AUDIT_INDICES = {"api": "hdw-api-audit-*", "database": "hdw-pgaudit-*"}
+
+
+@app.get("/api/v1/audit/search", tags=["audit"])
+async def audit_search_all(request: Request):
+    """Searches the whole audit trail in OpenSearch (profile audit-search): the Data API's audit events and the
+    database session audit (pgAudit), with free text. Auditors only (the policy's audit kind); the search itself is
+    audited. Parameters: q (words, AND), source (api, database or all), subject (API subject or database login),
+    patient, outcome, since, until (ISO dates), limit (at most 500)."""
+    ctx = await context(request)
+    decision = await authorize(request, ctx, kind="audit", rtype="AuditEvent", domains=["audit"], action="search")
+    s, q = settings(), request.query_params
+    if not s.opensearch_url:
+        raise ApiError(503, "unavailable", "Audit search is not set up here (profile audit-search).")
+    source = q.get("source", "all")
+    if source not in ("api", "database", "all"):
+        raise ApiError(400, "invalid", "source must be api, database or all.")
+    try:
+        limit = max(1, min(int(q.get("limit", 100)), 500))
+    except ValueError:
+        raise ApiError(400, "invalid", "limit must be a number.") from None
+    must = [{"range": {"@timestamp": {k: v for k, v in (("gte", q.get("since")), ("lte", q.get("until"))) if v}}}] \
+        if q.get("since") or q.get("until") else []
+    if q.get("q"):
+        must.append({"simple_query_string": {"query": q["q"], "default_operator": "and"}})
+    if q.get("subject"):
+        must.append({"bool": {"should": [{"term": {"subject_id.keyword": q["subject"]}}, {"term": {"user.keyword": q["subject"]}}],
+                              "minimum_should_match": 1}})
+    for param, field in (("patient", "patient_id.keyword"), ("outcome", "outcome.keyword")):
+        if q.get(param):
+            must.append({"term": {field: q[param]}})
+    index = ",".join(AUDIT_INDICES.values()) if source == "all" else AUDIT_INDICES[source]
+    body = {"size": limit, "sort": [{"@timestamp": "desc"}], "query": {"bool": {"must": must or [{"match_all": {}}]}}}
+    try:
+        async with httpx.AsyncClient(verify=s.opensearch_ca or True, timeout=15,
+                                     auth=(s.opensearch_user, s.opensearch_password)) as client:
+            r = await client.post(f"{s.opensearch_url}/{index}/_search?ignore_unavailable=true&allow_no_indices=true", json=body)
+    except httpx.HTTPError:
+        raise ApiError(503, "unavailable", "Audit search (OpenSearch) did not answer.") from None
+    if r.status_code != 200:
+        raise ApiError(502, "upstream", f"Audit search refused the query ({r.status_code}).")
+    hits = r.json()["hits"]
+    events = [{"source": "database" if h["_index"].startswith("hdw-pgaudit") else "api", **h["_source"]} for h in hits["hits"]]
+    await audit(request, ctx, "success", kind="audit", rtype="AuditSearch", decision=decision, count=len(events),
+                reasons=[f"audit search: source={source}" + (f", q={q['q'][:100]}" if q.get("q") else "")])
+    return respond({"total": hits["total"]["value"], "count": len(events), "events": events})
 
 
 @app.get("/api/v1/audit", tags=["audit"])

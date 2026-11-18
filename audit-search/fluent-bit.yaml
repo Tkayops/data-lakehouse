@@ -1,0 +1,94 @@
+# Fluent Bit (profile audit-search): ships the audit trail to OpenSearch.
+#   - the warehouse's server log (volume warehouse-logs, JSON lines): pgAudit lines and errors only -> hdw-pgaudit-*
+#   - the Data API's audit events from Kafka (topic hdw.audit.events, own consumer group) -> hdw-api-audit-*
+# Positions are kept in the fluent-bit-state volume, so a restart neither loses nor repeats lines.
+service:
+  flush: 5
+  log_level: info
+  parsers_file: /fluent-bit/etc/parsers.conf
+  storage.path: /state/buffer
+
+pipeline:
+  inputs:
+    - name: tail
+      tag: pg
+      path: /pglogs/*.json
+      db: /state/tail.db
+      parser: json
+      read_from_head: true
+      refresh_interval: 10
+      storage.type: filesystem
+    - name: kafka
+      tag: api
+      brokers: kafka:9092
+      topics: hdw.audit.events
+      group_id: hdw-audit-search
+      format: json
+      storage.type: filesystem
+
+  filters:
+    # API events arrive as the Kafka Connect envelope {"schema", "payload": {...}} inside the input's own "payload":
+    # lift the event's fields to the top and drop the envelope and Kafka bookkeeping.
+    - name: nest
+      match: api
+      operation: lift
+      nested_under: payload
+    - name: nest
+      match: api
+      operation: lift
+      nested_under: payload
+    - name: modify
+      match: api
+      remove:
+        - schema
+        - key
+        - offset
+        - partition
+        - topic
+        - error
+    # Database log: keep the pgAudit lines and errors (failed sign-ins among them); drop the rest.
+    - name: lua
+      match: pg
+      call: keep
+      code: |
+        function keep(tag, ts, record)
+          local sev = record["error_severity"]
+          if string.sub(record["message"] or "", 1, 6) == "AUDIT:" or sev == "ERROR" or sev == "FATAL" or sev == "PANIC" then
+            return 0, ts, record
+          end
+          return -1, ts, record
+        end
+
+  outputs:
+    - name: opensearch
+      match: pg
+      host: opensearch
+      port: 9200
+      tls: on
+      tls.verify: on
+      tls.ca_file: /certs/ca.crt
+      http_user: shipper
+      http_passwd: ${OPENSEARCH_SHIPPER_PASSWORD}
+      logstash_format: on
+      logstash_prefix: hdw-pgaudit
+      logstash_dateformat: "%Y.%m"
+      suppress_type_name: on
+      replace_dots: on
+      trace_error: on
+      retry_limit: no_limits
+    - name: opensearch
+      match: api
+      host: opensearch
+      port: 9200
+      tls: on
+      tls.verify: on
+      tls.ca_file: /certs/ca.crt
+      http_user: shipper
+      http_passwd: ${OPENSEARCH_SHIPPER_PASSWORD}
+      logstash_format: on
+      logstash_prefix: hdw-api-audit
+      logstash_dateformat: "%Y.%m"
+      suppress_type_name: on
+      replace_dots: on
+      trace_error: on
+      retry_limit: no_limits

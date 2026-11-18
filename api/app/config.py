@@ -32,6 +32,11 @@ class Settings(BaseSettings):
     export_ttl_h: int = 24
     export_max_resources: int = 500_000
     export_page_size: int = 1_000
+    # Audit search (profile audit-search): OpenSearch, read as a read-only user, for GET /api/v1/audit/search.
+    opensearch_url: str | None = None
+    opensearch_user: str = "auditor"
+    opensearch_password: str = ""
+    opensearch_ca: str | None = None
 
 
 @lru_cache
