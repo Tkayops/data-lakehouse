@@ -123,3 +123,16 @@ def test_oidc_mode_refuses_test_tokens_and_wrong_keys():
         _token_check("oidc", dev, pub)
     with pytest.raises(ApiError):
         _token_check("dev", kc, other)
+
+
+def test_scanned_document_text_only_when_free_text_visible():
+    row = {"id": "SCAN-1", "kind": "scan", "patient_id": "P1", "research_id": "R1", "document_type": "referral_letter",
+           "content_type": "application/pdf", "storage_uri": "s3://hdw-documents/originals/x.pdf", "size_bytes": 10,
+           "sha256": "x", "page_count": 1, "created_at": None, "confidentiality": "N", "sensitivity": [],
+           "ocr_text": "Referral text", "ocr_confidence": 91.5, "review_status": "needs_review"}
+    full = fhir.map_document_reference(row, set())
+    assert full["docStatus"] == "preliminary" and len(full["content"]) == 2
+    deid = fhir.map_document_reference(row, MASKED | {"patient_id"})
+    assert len(deid["content"]) == 1 and deid["subject"]["reference"] == "Patient/R1"
+    rejected = fhir.map_document_reference({**row, "review_status": "rejected"}, set())
+    assert rejected["docStatus"] == "entered-in-error" and len(rejected["content"]) == 1

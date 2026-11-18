@@ -60,3 +60,9 @@ sources:
       - {name: results, identifier: lis_results}
       - {name: reports, identifier: lis_reports}
       - {name: documents, identifier: lis_documents}
+  # Scanned paper read by the OCR worker (pipeline/ocr, migration 026), and reviewers' decisions on it.
+  - name: ocr
+    schema: staging
+    tables:
+      - {name: scanned_documents}
+      - {name: reviews, identifier: scanned_document_reviews}

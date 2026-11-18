@@ -36,6 +36,7 @@ vars:
     - diagnostics.diagnostic_report
     - diagnostics.lab_result
     - diagnostics.document
+    - diagnostics.scanned_document
     - pharmacy.medication
     - pharmacy.medication_ingredient
     - pharmacy.medication_request
@@ -68,6 +69,8 @@ vars:
   # ICD-10 codes the ML zone never shows, even on stays without a sensitivity label:
   # HIV (B20-B24, Z21), mental and behavioural disorders including substance use (F), termination of pregnancy (O04).
   ml_sensitive_icd10: '^(B2[0-4]|Z21|F|O04)'
+  # Scanned paper whose mean OCR word confidence is below this waits for a person (pipeline/ocr: OCR_REVIEW_BELOW).
+  ocr_review_below: 80
 
 models:
   hdw:

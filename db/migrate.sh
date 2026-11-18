@@ -33,6 +33,7 @@ set_login hdw_auditor "${HDW_AUDITOR_PASSWORD:?}"
 set_login hdw_monitor "${HDW_MONITOR_PASSWORD:?}"
 set_login hdw_archiver "${HDW_ARCHIVER_PASSWORD:?}"
 set_login hdw_replicator "${HDW_REPLICATOR_PASSWORD:?run scripts/init-env.sh, which adds it}"
+set_login hdw_ocr "${HDW_OCR_PASSWORD:?run scripts/init-env.sh, which adds it}"
 
 # dbt logs in as hdw_dbt and switches to hdw_owner, so everything it builds is owned by hdw_owner.
 psql -v ON_ERROR_STOP=1 -q -v pw="${HDW_DBT_PASSWORD:?}" <<'SQL'

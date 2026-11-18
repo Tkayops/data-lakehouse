@@ -19,7 +19,7 @@ DEST = os.environ.get("HDW_BACKUP_DEST", "s3://hdw-backups/warehouse")
 SERVER = os.environ.get("HDW_BACKUP_SERVER", "warehouse")
 INTERVAL_H = float(os.environ.get("BACKUP_INTERVAL_HOURS", "24"))
 RETENTION = os.environ.get("BACKUP_RETENTION", "RECOVERY WINDOW OF 7 DAYS")
-BUCKETS = ["hdw-backups", "hdw-lakehouse", "hdw-mlflow"]
+BUCKETS = ["hdw-backups", "hdw-lakehouse", "hdw-mlflow", "hdw-documents"]
 
 
 def ensure_buckets():

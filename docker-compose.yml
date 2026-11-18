@@ -98,6 +98,7 @@ services:
       HDW_MONITOR_PASSWORD: ${HDW_MONITOR_PASSWORD}
       HDW_ARCHIVER_PASSWORD: ${HDW_ARCHIVER_PASSWORD}
       HDW_REPLICATOR_PASSWORD: ${HDW_REPLICATOR_PASSWORD:-}
+      HDW_OCR_PASSWORD: ${HDW_OCR_PASSWORD:-}
       HDW_DBT_PASSWORD: ${HDW_DBT_PASSWORD}
       HDW_RESEARCH_KEY: ${HDW_RESEARCH_KEY}
       # Column encryption key (migration 022), sent as a connection setting so it never appears in a statement.
@@ -115,7 +116,7 @@ services:
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
-        printf '{"identities":[{"name":"hdw","credentials":[{"accessKey":"%s","secretKey":"%s"}],"actions":["Admin","Read","Write","List","Tagging"]},{"name":"mlflow","credentials":[{"accessKey":"%s","secretKey":"%s"}],"actions":["Read:hdw-mlflow","Write:hdw-mlflow","List:hdw-mlflow","Tagging:hdw-mlflow"]}]}' "$$HDW_S3_ACCESS_KEY" "$$HDW_S3_SECRET_KEY" "$$HDW_S3_MLFLOW_ACCESS_KEY" "$$HDW_S3_MLFLOW_SECRET_KEY" > /tmp/s3.json
+        printf '{"identities":[{"name":"hdw","credentials":[{"accessKey":"%s","secretKey":"%s"}],"actions":["Admin","Read","Write","List","Tagging"]},{"name":"mlflow","credentials":[{"accessKey":"%s","secretKey":"%s"}],"actions":["Read:hdw-mlflow","Write:hdw-mlflow","List:hdw-mlflow","Tagging:hdw-mlflow"]},{"name":"ocr","credentials":[{"accessKey":"%s","secretKey":"%s"}],"actions":["Read:hdw-documents","Write:hdw-documents","List:hdw-documents"]}]}' "$$HDW_S3_ACCESS_KEY" "$$HDW_S3_SECRET_KEY" "$$HDW_S3_MLFLOW_ACCESS_KEY" "$$HDW_S3_MLFLOW_SECRET_KEY" "$$HDW_S3_OCR_ACCESS_KEY" "$$HDW_S3_OCR_SECRET_KEY" > /tmp/s3.json
         exec weed server -dir=/data -ip=objectstore -ip.bind=0.0.0.0 -s3 -s3.port=8333 -s3.config=/tmp/s3.json -filer.encryptVolumeData -volume.max=0 -master.volumeSizeLimitMB=256
     environment:
       HDW_S3_ACCESS_KEY: ${HDW_S3_ACCESS_KEY:?}
@@ -123,6 +124,9 @@ services:
       # MLflow's own key: read and write on bucket hdw-mlflow only.
       HDW_S3_MLFLOW_ACCESS_KEY: ${HDW_S3_MLFLOW_ACCESS_KEY:?}
       HDW_S3_MLFLOW_SECRET_KEY: ${HDW_S3_MLFLOW_SECRET_KEY:?}
+      # The OCR worker's own key: bucket hdw-documents only (scans and their originals).
+      HDW_S3_OCR_ACCESS_KEY: ${HDW_S3_OCR_ACCESS_KEY:?run scripts/init-env.sh, which adds it}
+      HDW_S3_OCR_SECRET_KEY: ${HDW_S3_OCR_SECRET_KEY:?run scripts/init-env.sh, which adds it}
     volumes: [objectstore-data:/data]
     ports: ["127.0.0.1:8333:8333"]
     healthcheck: { test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9333/cluster/status"], interval: 10s, timeout: 5s, retries: 30 }
@@ -299,6 +303,26 @@ services:
       AWS_ACCESS_KEY_ID: ${HDW_S3_ACCESS_KEY}
       AWS_SECRET_ACCESS_KEY: ${HDW_S3_SECRET_KEY}
       AWS_DEFAULT_REGION: us-east-1
+    restart: unless-stopped
+    networks: [hdw]
+
+  ocr:
+    # Scanned paper (migration 026): reads the inbox in bucket hdw-documents every 30 seconds, keeps each original,
+    # extracts its text with Tesseract and lands it in staging.scanned_documents. scripts/ingest-scans.sh fills the
+    # inbox; scripts/review-scan.sh decides the pages Tesseract was unsure of.
+    build: ./pipeline/ocr
+    image: hdw/ocr:1.0
+    profiles: [pipeline]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      objectstore: { condition: service_healthy }
+    environment:
+      OCR_DSN: postgresql://hdw_ocr:${HDW_OCR_PASSWORD:-}@warehouse:5432/hdw
+      HDW_S3_ENDPOINT: http://objectstore:8333
+      AWS_ACCESS_KEY_ID: ${HDW_S3_OCR_ACCESS_KEY:-}
+      AWS_SECRET_ACCESS_KEY: ${HDW_S3_OCR_SECRET_KEY:-}
+      AWS_DEFAULT_REGION: us-east-1
+    mem_limit: 768m
     restart: unless-stopped
     networks: [hdw]
 

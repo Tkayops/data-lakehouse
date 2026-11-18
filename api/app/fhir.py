@@ -1,5 +1,6 @@
 """FHIR R4 facade over the warehouse: query definitions and row-to-resource mappers.
 Mappers honour the policy's mask_tags; free-text notes are never exposed through FHIR."""
+import base64
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -274,9 +275,40 @@ def map_diagnostic_report(r, mask):
 
 
 _DOC_TYPE = {"laboratory": ("11502-2", "Laboratory report"), "imaging": ("18748-4", "Diagnostic imaging study")}
+# Scanned paper (migration 026): LOINC document types.
+_SCAN_TYPE = {"lab_report": ("11502-2", "Laboratory report"), "imaging_report": ("18748-4", "Diagnostic imaging study"),
+              "referral_letter": ("57133-1", "Referral note"), "discharge_letter": ("18842-5", "Discharge summary"),
+              "consent_form": ("59284-0", "Consent Document"), "other": ("34133-9", "Summary of episode note")}
+_SCAN_STATUS = {"auto": "final", "reviewed": "final", "needs_review": "preliminary", "rejected": "entered-in-error"}
+
+
+def map_scanned_document(r, mask):
+    """A scanned paper document: the original as an attachment, and its OCR text as a second, plain-text one when
+    free text is not masked and the text was not rejected. Unreviewed low-confidence text is docStatus preliminary."""
+    code, display = _SCAN_TYPE[r["document_type"]]
+    content = [{"attachment": {"contentType": r["content_type"], "url": r["storage_uri"], "size": int(r["size_bytes"]),
+                               "title": "Original scan"}}]
+    if r.get("ocr_text") and "free_text" not in mask and r["review_status"] != "rejected":
+        content.append({"attachment": {"contentType": "text/plain; charset=utf-8", "title": "Text read from the scan (OCR)",
+                                       "data": base64.b64encode(r["ocr_text"].encode()).decode()}})
+    return _clean({
+        "resourceType": "DocumentReference", "id": fid(r["id"]), "meta": meta(r),
+        "extension": [{"url": "urn:hdw:sha256", "valueString": r["sha256"]},
+                      {"url": "urn:hdw:ocr-review-status", "valueCode": r["review_status"]}]
+                     + ([{"url": "urn:hdw:ocr-confidence", "valueDecimal": float(r["ocr_confidence"])}]
+                        if r.get("ocr_confidence") is not None else []),
+        "status": "current", "docStatus": _SCAN_STATUS[r["review_status"]],
+        "type": {"coding": [{"system": LOINC, "code": code, "display": display}]},
+        "subject": patient_ref(r, mask),
+        "date": _iso(r["created_at"]),
+        "description": f"Scanned paper, {int(r['page_count'])} page(s)",
+        "content": content,
+    })
 
 
 def map_document_reference(r, mask):
+    if r.get("kind") == "scan":
+        return map_scanned_document(r, mask)
     code, display = _DOC_TYPE[r["report_type"]]
     return _clean({
         "resourceType": "DocumentReference", "id": fid(r["id"]), "meta": meta(r),
@@ -505,8 +537,16 @@ _DIAGNOSTIC_REPORT_SQL = """(SELECT r.report_id AS id, r.*, s.test_code, s.order
                                FROM diagnostics.diagnostic_report r
                                JOIN diagnostics.service_request s USING (order_id)
                                JOIN diagnostics.test_definition td ON td.test_code = s.test_code)"""
-_DOCUMENT_SQL = """(SELECT d.document_id AS id, d.*, r.encounter_id, r.report_type, r.confidentiality, r.sensitivity
-                      FROM diagnostics.document d JOIN diagnostics.diagnostic_report r USING (report_id))"""
+_DOCUMENT_SQL = """(SELECT d.document_id AS id, 'report' AS kind, d.patient_id, r.encounter_id, d.report_id, r.report_type,
+                           d.doc_type, d.content_type, d.storage_uri, d.sha256, d.size_bytes, d.ocr_status, d.created_at,
+                           d.loaded_at, r.confidentiality, r.sensitivity, NULL::text AS document_type, NULL::integer AS page_count,
+                           NULL::text AS ocr_text, NULL::numeric AS ocr_confidence, NULL::text AS review_status
+                      FROM diagnostics.document d JOIN diagnostics.diagnostic_report r USING (report_id)
+                    UNION ALL
+                    SELECT s.document_id, 'scan', s.patient_id, NULL, NULL, NULL, 'scanned_paper', s.content_type, s.storage_uri,
+                           s.sha256, s.size_bytes, NULL, s.received_at, s.loaded_at, s.confidentiality, s.sensitivity,
+                           s.document_type, s.page_count, s.ocr_text, s.ocr_confidence, s.review_status
+                      FROM diagnostics.scanned_document s)"""
 _PROCEDURE_SQL = """(SELECT p.procedure_id AS id, p.*, a.confidentiality, a.sensitivity
                        FROM clinical_inpatient.procedure p JOIN clinical_inpatient.admission a USING (encounter_id))"""
 _MEDICATION_SQL = """(SELECT m.product_id AS id, NULL::text AS patient_id, m.dose_form, m.route, pr.name, pr.atc_code,
