@@ -47,6 +47,9 @@ def hdw_retention_daily():
             with conn.cursor() as cur:
                 cur.execute("SELECT governance.apply_retention()")
                 result = cur.fetchone()[0]
+                # Housekeeping for migration 024: cached openings of sealed values no longer in staging.
+                cur.execute("SELECT governance.prune_sealed_cache()")
+                result["governance.sealed_cache"] = {"rows_deleted": cur.fetchone()[0]}
             conn.commit()
         except Exception as e:  # recorded below, then re-raised
             conn.rollback()

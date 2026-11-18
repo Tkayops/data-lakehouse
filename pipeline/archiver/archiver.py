@@ -3,7 +3,8 @@
 At-least-once: Kafka offsets are committed only after the Iceberg commit succeeds. If a batch is ever written twice,
 (topic, kafka_partition, kafka_offset) identifies the duplicate.
 
-Once a day, between batches, it applies the archive's retention period (retention.py).
+National IDs are sealed before they are written (sealing.py, migration 024). Once a day, between batches, it
+applies the archive's retention period (retention.py).
 """
 import asyncio
 import datetime as dt
@@ -15,6 +16,7 @@ import pyarrow as pa
 from aiokafka import AIOKafkaConsumer
 
 import retention
+import sealing
 from lakehouse import ARROW, catalog, table
 
 BATCH_MAX, WAIT_MS = 5000, 5000
@@ -38,6 +40,8 @@ def row(msg, now):
 
 async def main():
     tbl = table(catalog())
+    eng = sealing.engine()
+    fields = sealing.sealed_fields(eng)
     consumer = AIOKafkaConsumer(bootstrap_servers=os.environ["KAFKA_BOOTSTRAP"], group_id="hdw-archiver",
                                 enable_auto_commit=False, auto_offset_reset="earliest", metadata_max_age_ms=30000)
     consumer.subscribe(pattern=r"^src\..*")
@@ -53,11 +57,13 @@ async def main():
                 except Exception as e:  # recorded in audit.pipeline_run; archiving goes on
                     print(f"archiver: retention failed: {e}", flush=True)
                 tbl = table(catalog())  # retention committed new metadata
+                fields = sealing.sealed_fields(eng)
             batch = await consumer.getmany(timeout_ms=WAIT_MS, max_records=BATCH_MAX)
             if not batch:
                 continue
             now = dt.datetime.now(dt.timezone.utc)
             rows = [row(m, now) for msgs in batch.values() for m in msgs if m.value is not None]  # skip tombstones
+            await asyncio.to_thread(sealing.seal_rows, eng, fields, rows)
             if rows:
                 await asyncio.to_thread(tbl.append, pa.Table.from_pylist(rows, schema=ARROW))
             await consumer.commit()

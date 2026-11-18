@@ -44,4 +44,29 @@ psql -v ON_ERROR_STOP=1 -q -v key="${HDW_RESEARCH_KEY:?}" <<'SQL'
 INSERT INTO governance.secret (name, value) VALUES ('research_key', :'key') ON CONFLICT (name) DO NOTHING;
 SQL
 
+# Column key pair (migration 024): made once. Staging and the raw archive seal national IDs with its public half;
+# its private half is stored encrypted with HDW_COLUMN_KEY (this session has it, in PGOPTIONS). The keys reach the
+# database through COPY, so they are in no statement and so not in the pgAudit log.
+if [ "$(psql -tAc "SELECT count(*) FROM governance.column_keypair")" = "0" ]; then
+  work=$(mktemp -d)
+  export GNUPGHOME="$work/gnupg"
+  mkdir -m 700 "$GNUPGHOME"
+  printf '%s\n' "Key-Type: RSA" "Key-Length: 3072" "Key-Usage: sign" "Subkey-Type: RSA" "Subkey-Length: 3072" \
+    "Subkey-Usage: encrypt" "Name-Real: HDW column key" "Expire-Date: 0" "%no-protection" "%commit" \
+    | gpg --batch --quiet --gen-key 2>/dev/null
+  { gpg --batch --quiet --armor --export | base64 -w0; printf '\t'
+    gpg --batch --quiet --armor --export-secret-keys | base64 -w0; printf '\n'; } > "$work/keys.tsv"
+  psql -v ON_ERROR_STOP=1 -q -c "CREATE TEMP TABLE k (pub text, priv text)" \
+       -c "\\copy k FROM '$work/keys.tsv'" \
+       -c "INSERT INTO governance.column_keypair (id, public_key, private_key)
+           SELECT 1, convert_from(decode(pub, 'base64'), 'UTF8'), governance.protect(convert_from(decode(priv, 'base64'), 'UTF8'))
+             FROM k ON CONFLICT (id) DO NOTHING"
+  gpgconf --kill gpg-agent 2>/dev/null || true
+  rm -rf "${work:?}"
+  unset GNUPGHOME
+  echo "column key pair created"
+fi
+# Seal what the staging tables already hold, and put the sealing trigger on them.
+echo "sealed $(psql -tAc "SELECT governance.install_sealing()") staging rows"
+
 echo "migrations complete"

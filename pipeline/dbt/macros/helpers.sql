@@ -9,6 +9,11 @@
 {%- endmacro %}
 
 {# Enterprise patient ID: the same national ID in any source system maps to the same person. #}
+{# A national ID as it lands in staging is sealed (migration 024): this opens it, for use inside this build only. #}
+{% macro opened(column) -%}
+  governance.reveal(governance.sealed_to_protected({{ column }}))
+{%- endmacro %}
+
 {% macro enterprise_id(national_id, system, local_id) -%}
   'P' || substr(md5(coalesce(nullif(trim({{ national_id }}), ''), {{ system }} || ':' || {{ local_id }})), 1, 12)
 {%- endmacro %}
