@@ -352,3 +352,77 @@ def test_readmission_risk_is_for_care_only():
     if open_stay:
         r = post(f"/fhir/Encounter/{open_stay[0]['encounter_id'].replace(':', '.')}/$readmission-risk", purpose="TREAT", **CLIN)
         assert r.status_code == 422, r.text
+
+
+# Bulk export ($export) ------------------------------------------------------------------------------
+PARTNER = dict(role="partner", org_id="ORG-HIE1")
+
+
+def export_req(method, path, role, purpose=None, prefer=True, **claims):
+    headers = {"Authorization": f"Bearer {token(role, **claims)}", "Accept": "application/fhir+json"}
+    if purpose:
+        headers["X-Purpose-Of-Use"] = purpose
+    if prefer:
+        headers["Prefer"] = "respond-async"
+    return httpx.request(method, path if path.startswith("http") else API + path, headers=headers, timeout=60)
+
+
+def run_export(path, purpose, **who):
+    r = export_req("GET", path, purpose=purpose, **who)
+    assert r.status_code == 202, r.text
+    status_url = r.headers["Content-Location"]
+    for _ in range(120):
+        s = export_req("GET", status_url, prefer=False, **who)
+        if s.status_code == 200:
+            return status_url, s.json()
+        assert s.status_code == 202, s.text
+        time.sleep(0.5)
+    raise AssertionError("export did not finish")
+
+
+def ndjson(url, **who):
+    r = export_req("GET", url, prefer=False, **who)
+    assert r.status_code == 200 and r.headers["content-type"].startswith("application/fhir+ndjson")
+    import json
+    return [json.loads(line) for line in r.text.splitlines() if line]
+
+
+def test_bulk_export_partner_gets_consented_patients_only():
+    status_url, manifest = run_export("/fhir/Patient/$export?_type=Patient,Encounter", "TREAT", **PARTNER)
+    files = {o["type"]: o for o in manifest["output"]}
+    assert set(files) == {"Patient", "Encounter"} and manifest["requiresAccessToken"] is True
+    patients = ndjson(files["Patient"]["url"], **PARTNER)
+    assert len(patients) == files["Patient"]["count"] > 0
+    # Exactly what the same partner sees by searching, page by page.
+    seen, url = set(), "/fhir/Patient?_count=100"
+    while url:
+        b = get(url.replace(API, ""), purpose="TREAT", **PARTNER).json()
+        seen |= {e["resource"]["id"] for e in b.get("entry") or []}
+        url = next((link["url"] for link in b["link"] if link["relation"] == "next"), None)
+    assert {p["id"] for p in patients} == seen
+    # Someone else cannot poll or download it.
+    assert export_req("GET", status_url, prefer=False, role="partner", org_id="ORG-HIE1", sub="dev-partner-2").status_code == 404
+    assert export_req("GET", files["Patient"]["url"], prefer=False, role="partner", org_id="ORG-HIE1",
+                      sub="dev-partner-2").status_code == 404
+
+
+def test_bulk_export_data_scientist_is_deidentified():
+    _, manifest = run_export("/fhir/Patient/$export?_type=Patient", "HRESCH", role="data_scientist")
+    patients = ndjson(manifest["output"][0]["url"], role="data_scientist")
+    assert patients and all("name" not in p and "telecom" not in p and "address" not in p for p in patients)
+    assert all(i["system"] != "urn:hdw:national-id" for p in patients for i in p.get("identifier", []))
+    assert all(len(p.get("birthDate", "")) <= 4 for p in patients)
+
+
+def test_bulk_export_refused_for_clinician_and_without_prefer():
+    assert export_req("GET", "/fhir/$export?_type=Encounter", purpose="TREAT", **CLIN).status_code == 403
+    assert export_req("GET", "/fhir/$export", purpose="TREAT", prefer=False, **PARTNER).status_code == 400
+    assert export_req("GET", "/fhir/$export?_since=2026-01-01", purpose="TREAT", **PARTNER).status_code == 400
+
+
+def test_bulk_export_cancel_deletes_it():
+    r = export_req("GET", "/fhir/$export?_type=Observation", purpose="HRESCH", role="data_scientist", sub="dev-ds-cancel")
+    assert r.status_code == 202
+    status_url = r.headers["Content-Location"]
+    assert export_req("DELETE", status_url, prefer=False, role="data_scientist", sub="dev-ds-cancel").status_code == 202
+    assert export_req("GET", status_url, prefer=False, role="data_scientist", sub="dev-ds-cancel").status_code == 404

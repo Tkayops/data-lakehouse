@@ -853,7 +853,7 @@ test_malformed_consents_do_not_crash if {
 test_invalid_action_denied if {
 	d := decide(object.union(req(clinician, "TREAT", encounter), {"action": "delete"}))
 	denied(d)
-	d.reasons == ["invalid action: expected read or search, got delete"]
+	d.reasons == ["invalid action: expected read, search or export, got delete"]
 }
 
 test_invalid_kind_denied if {
@@ -1012,5 +1012,48 @@ test_claims_officer_has_no_operations if {
 
 test_partner_has_no_operations if {
 	d := decide(req(partner, "TREAT", dataset(["operations"])))
+	denied(d)
+}
+
+# ---------------------------------------------------------------------------
+# Bulk export ($export): partners and data scientists only, FHIR only, never break-glass
+# ---------------------------------------------------------------------------
+
+export(subject, purpose, resource) := object.union(req(subject, purpose, resource), {"action": "export"})
+
+data_scientist_fhir := object.union(data_scientist, {"scopes": ["hdw/*.read", "user/*.rs"]})
+
+test_partner_may_export_with_consent if {
+	d := decide(export(partner, "TREAT", encounter))
+	allowed(d, "consent")
+}
+
+test_data_scientist_export_is_deidentified if {
+	d := decide(export(data_scientist_fhir, "HRESCH", encounter))
+	allowed(d, "deidentified")
+	"name" in d.mask_tags
+}
+
+test_clinician_may_not_export if {
+	d := decide(export(clinician, "TREAT", encounter))
+	denied(d)
+	"bulk export not permitted: none of the subject's roles allows bulk export" in d.reasons
+}
+
+test_export_never_under_break_glass if {
+	both := object.union(clinician, {"roles": ["clinician", "partner"], "org_id": "ORG-HIE1"})
+	d := decide(export(both, "ETREAT", encounter))
+	denied(d)
+	"bulk export is not available under break-glass (ETREAT)" in d.reasons
+}
+
+test_export_is_for_fhir_only if {
+	d := decide(export(partner, "TREAT", dataset(["claims"])))
+	denied(d)
+	"bulk export is for FHIR resources only" in d.reasons
+}
+
+test_export_needs_a_search_scope if {
+	d := decide(export(data_scientist, "HRESCH", encounter))
 	denied(d)
 }

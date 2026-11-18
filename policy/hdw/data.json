@@ -126,7 +126,8 @@
         "diagnostics": "deidentified",
         "pharmacy": "deidentified",
         "operations": "full"
-      }
+      },
+      "export": true
     },
     "partner": {
       "purposes": [
@@ -140,7 +141,8 @@
         "claims": "own",
         "diagnostics": "consent",
         "pharmacy": "consent"
-      }
+      },
+      "export": true
     },
     "auditor": {
       "purposes": [

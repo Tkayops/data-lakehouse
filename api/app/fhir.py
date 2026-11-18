@@ -672,6 +672,8 @@ def capability_statement(base: str) -> dict:
             "mode": "server",
             "security": {"description": "OAuth2 bearer tokens with SMART v2 scopes; X-Purpose-Of-Use header required.",
                          "service": [{"coding": [{"system": "http://terminology.hl7.org/CodeSystem/restful-security-service", "code": "SMART-on-FHIR"}]}]},
+            # FHIR Bulk Data: system level and the Patient compartment (async; partners and data scientists only).
+            "operation": [{"name": "export", "definition": "http://hl7.org/fhir/uv/bulkdata/OperationDefinition/export"}],
             "resource": [{
                 "type": t.name, "interaction": [{"code": "read"}, {"code": "search-type"}],
                 "searchParam": [{"name": n, "type": "reference" if n in REF_PREFIX or n == "organization" else "token"} for n in t.params]
@@ -680,6 +682,8 @@ def capability_statement(base: str) -> dict:
                                + ([{"name": "_content", "type": "string",
                                     "documentation": "Words in clinical notes (discharge summaries, admission and visit notes, report conclusions)"}]
                                   if t.name == "DocumentReference" else []),
+                **({"operation": [{"name": "export", "definition": "http://hl7.org/fhir/uv/bulkdata/OperationDefinition/patient-export"}]}
+                   if t.name == "Patient" else {}),
             } for t in FHIR_TYPES.values()],
         }],
     }

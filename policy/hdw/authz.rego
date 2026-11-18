@@ -66,10 +66,10 @@ _known_domains := {d | some d in data.hdw.domains}
 
 _kinds := {"fhir", "dataset", "aggregate", "audit"}
 
-_actions := {"read", "search"}
+_actions := {"read", "search", "export"}
 
-# SMART v2 permission letter each action needs.
-_perm_letter := {"read": "r", "search": "s"}
+# SMART v2 permission letter each action needs. A bulk export ($export) is a search of every record of a type.
+_perm_letter := {"read": "r", "search": "s", "export": "s"}
 
 # ---------------------------------------------------------------------------
 # Type-safe helpers
@@ -190,7 +190,7 @@ _invalid contains "purpose missing: the request must declare a purpose of use (e
 
 _invalid contains msg if {
 	not _action
-	msg := sprintf("invalid action: expected read or search, got %v", [_raw_action])
+	msg := sprintf("invalid action: expected read, search or export, got %v", [_raw_action])
 }
 
 _invalid contains msg if {
@@ -324,6 +324,30 @@ _denials contains msg if {
 		"no aggregate access: level %s on %s is limited to the subject's own organisation, and mart figures cover all organisations",
 		[level, d],
 	)
+}
+
+# Bulk export ($export): only roles marked "export" in data.json, only for FHIR, never under break-glass.
+_denials contains "bulk export not permitted: none of the subject's roles allows bulk export" if {
+	_valid
+	_action == "export"
+	not _may_export
+}
+
+_denials contains "bulk export is for FHIR resources only" if {
+	_valid
+	_action == "export"
+	_kind != "fhir"
+}
+
+_denials contains "bulk export is not available under break-glass (ETREAT)" if {
+	_valid
+	_action == "export"
+	_purpose == "ETREAT"
+}
+
+_may_export if {
+	some r in _roles
+	object.get(object.get(data.hdw.roles, r, {}), "export", false) == true
 }
 
 # Scopes.

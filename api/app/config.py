@@ -27,6 +27,11 @@ class Settings(BaseSettings):
     mlflow_tracking_uri: str | None = None
     prediction_allow_candidate: bool = False  # dev only: score with the unapproved candidate when nothing is approved
     model_refresh_s: int = 300
+    # Bulk export ($export): NDJSON files on this volume, kept export_ttl_h hours; at most this many resources a job.
+    export_dir: str = "/exports"
+    export_ttl_h: int = 24
+    export_max_resources: int = 500_000
+    export_page_size: int = 1_000
 
 
 @lru_cache

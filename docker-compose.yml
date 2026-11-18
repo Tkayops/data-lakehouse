@@ -198,6 +198,7 @@ services:
       # Dev only: score with the newest unapproved candidate when no version is approved (results say so).
       PREDICTION_ALLOW_CANDIDATE: ${HDW_PREDICTION_ALLOW_CANDIDATE:-false}
     ports: ["127.0.0.1:8000:8000"]
+    volumes: ["api-exports:/exports"]   # bulk export ($export) files, deleted after 24 hours
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
       interval: 10s
@@ -302,6 +303,7 @@ networks:
     name: hdw-ml
 
 volumes:
+  api-exports:
   objectstore-data:
   warehouse-data:
   source-data:

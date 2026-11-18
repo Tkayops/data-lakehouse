@@ -7,6 +7,7 @@ import asyncio
 import base64
 import hashlib
 import json
+import os
 import time
 import uuid
 from datetime import datetime, timezone
@@ -18,9 +19,9 @@ import redis.asyncio as redis
 from cryptography.fernet import Fernet, InvalidToken
 from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
 
-from . import fhir
+from . import bulk, fhir
 from .audit import AuditLog
 from .auth import Authenticator, Subject
 from .config import settings
@@ -199,6 +200,180 @@ async def health(request: Request):
 @app.get("/fhir/metadata", tags=["fhir"])
 async def metadata(request: Request):
     return respond(fhir.capability_statement(str(request.base_url) + "fhir"), media_type=FHIR_JSON)
+
+
+# FHIR Bulk Data export -----------------------------------------------------------------------------
+# Registered before /fhir/{rtype} and /fhir/{rtype}/{rid}, which would otherwise match these paths.
+NDJSON = "application/fhir+ndjson"
+EXPORT_UNSUPPORTED = ("_since", "_typeFilter", "_elements", "patient", "includeAssociatedData")
+
+
+def _export_types(level: str, q) -> list[str]:
+    compartment = [n for n, t in fhir.FHIR_TYPES.items() if n == "Patient" or "patient" in t.params]
+    allowed = compartment if level == "patient" else list(fhir.FHIR_TYPES)
+    if "_type" not in q:
+        return allowed
+    wanted = [x.strip() for x in q["_type"].split(",") if x.strip()]
+    unknown = [x for x in wanted if x not in allowed]
+    if unknown:
+        raise ApiError(400, "invalid", f"_type: not exportable at this level: {', '.join(unknown)}.")
+    return list(dict.fromkeys(wanted))
+
+
+@app.get("/fhir/$export", tags=["fhir"])
+async def bulk_export_system(request: Request):
+    return await _bulk_kickoff(request, "system")
+
+
+@app.get("/fhir/Patient/$export", tags=["fhir"])
+async def bulk_export_patients(request: Request):
+    return await _bulk_kickoff(request, "patient")
+
+
+async def _bulk_kickoff(request: Request, level: str):
+    """Starts an export (FHIR Bulk Data, async pattern). Each type is authorized like a search, with action export:
+    the policy allows only roles marked for export, never under break-glass. Rows are read under the same row-level
+    security, consent and masks as a search. Types the subject may not export are reported in the manifest."""
+    ctx = await context(request)
+    s, cache = settings(), request.app.state.cache
+    if request.headers.get("prefer", "").replace(" ", "").lower() != "respond-async":
+        raise ApiError(400, "invalid", "Bulk export runs asynchronously: send the header Prefer: respond-async.")
+    q = request.query_params
+    bad = [p for p in EXPORT_UNSUPPORTED if p in q]
+    if bad:
+        raise ApiError(400, "not-supported", f"Not supported by this server: {', '.join(bad)}.")
+    if q.get("_outputFormat", NDJSON) not in (NDJSON, "application/ndjson", "ndjson"):
+        raise ApiError(400, "invalid", "_outputFormat must be application/fhir+ndjson.")
+    types = _export_types(level, q)
+    decisions, refused = {}, {}
+    for rtype in types:
+        try:
+            decisions[rtype] = await authorize(request, ctx, kind="fhir", rtype=rtype,
+                                               domains=fhir.FHIR_TYPES[rtype].domains({}), action="export")
+        except Denied as e:
+            refused[rtype] = e.reasons
+    if not decisions:
+        raise Denied(sorted({r for rs in refused.values() for r in rs}))
+    owner = ctx.subject.id
+    job_id = bulk.new_id()
+    if not await cache.set(bulk.ACTIVE_KEY.format(owner), job_id, nx=True, ex=s.export_ttl_h * 3600):
+        raise ApiError(429, "too-many", "You already have an export running: wait for it, or cancel it.")
+    bulk.sweep(s.export_dir, s.export_ttl_h * 3600)
+    os.makedirs(bulk.job_dir(s.export_dir, job_id), exist_ok=True)
+    job = {"id": job_id, "owner": owner, "status": "in-progress", "request": str(request.url), "level": level,
+           "transactionTime": bulk.now_iso(), "types": list(decisions), "output": [], "error": []}
+    if refused:
+        with open(os.path.join(bulk.job_dir(s.export_dir, job_id), "OperationOutcome.ndjson"), "w") as f:
+            f.writelines(bulk.outcome_line(t, r) + "\n" for t, r in refused.items())
+        job["error"] = [{"type": "OperationOutcome", "file": "OperationOutcome.ndjson", "count": len(refused)}]
+    await bulk.save(cache, job, s.export_ttl_h * 3600)
+    asyncio.create_task(_bulk_run(request.app, ctx, job, decisions))
+    await audit(request, ctx, "success", kind="fhir-export", rtype="$export", count=len(decisions),
+                reasons=[f"export started: {', '.join(decisions)}"] + ([f"refused: {', '.join(refused)}"] if refused else []))
+    return Response(status_code=202, headers={"Content-Location": f"{request.base_url}fhir/$export-status/{job_id}"})
+
+
+async def _bulk_run(app_, ctx: Ctx, job: dict, decisions: dict):
+    s, cache, db = settings(), app_.state.cache, app_.state.db
+    ttl, total = s.export_ttl_h * 3600, 0
+    folder = bulk.job_dir(s.export_dir, job["id"])
+    try:
+        for rtype, decision in decisions.items():
+            t = fhir.FHIR_TYPES[rtype]
+            mask = set(decision.get("mask_tags") or [])
+            src = t.sql({})
+            sql = (f"SELECT t.* FROM {src} t" if rtype == "Patient"
+                   else f"SELECT t.*, p.research_id FROM {src} t LEFT JOIN core.patient p ON p.patient_id = t.patient_id") \
+                + f" WHERE t.id > $1 ORDER BY t.id LIMIT {s.export_page_size}"
+            name, count, last = f"{rtype}.ndjson", 0, ""
+            with open(os.path.join(folder, name), "w") as f:
+                while True:
+                    if (await bulk.load(cache, job["id"]) or {}).get("status") == "cancelled":
+                        return
+                    async with db.governed(decision.get("row_filter"), ctx.subject) as conn:
+                        rows = await conn.fetch(sql, last)
+                    for r in rows:
+                        f.write(json.dumps(jsonable_encoder(t.mapper(dict(r), mask)), separators=(",", ":")) + "\n")
+                    count += len(rows)
+                    total += len(rows)
+                    if total > s.export_max_resources:
+                        raise RuntimeError(f"more than {s.export_max_resources} resources: narrow it with _type")
+                    if len(rows) < s.export_page_size:
+                        break
+                    last = rows[-1]["id"]
+            job["output"].append({"type": rtype, "file": name, "count": count})
+            await audit_background(app_, ctx, "success", rtype, decision, count)
+            current = await bulk.load(cache, job["id"]) or {}
+            if current.get("status") == "cancelled":
+                return
+            await bulk.save(cache, job, ttl)
+        job["status"] = "completed"
+    except Exception as e:  # recorded in the job; the subject sees it when polling
+        job["status"], job["message"] = "failed", str(e)[:300]
+    finally:
+        if job["status"] != "in-progress":
+            current = await bulk.load(cache, job["id"]) or {}
+            if current.get("status") != "cancelled":
+                await bulk.save(cache, job, ttl)
+        await cache.delete(bulk.ACTIVE_KEY.format(job["owner"]))
+
+
+async def audit_background(app_, ctx: Ctx, outcome: str, rtype: str, decision: dict, count: int):
+    s = ctx.subject
+    await app_.state.audit.record(
+        action="E", outcome=outcome, subject_id=s.id, subject_roles=s.roles, org_id=s.org_id, purpose=ctx.purpose,
+        client_ip=ctx.client_ip, method=ctx.method, path=ctx.path, resource_kind="fhir-export", resource_type=rtype,
+        patient_id=None, record_count=count, access_level=decision.get("level"), alerts=decision.get("alerts") or None,
+        reasons=decision.get("reasons"), request_id=ctx.request_id)
+
+
+async def _own_job(request: Request, job_id: str) -> tuple[Ctx, dict]:
+    ctx = await context(request)
+    job = await bulk.load(request.app.state.cache, job_id)
+    if job is None or job["owner"] != ctx.subject.id:  # someone else's job looks like no job
+        raise ApiError(404, "not-found", "No such export, or it has expired.")
+    return ctx, job
+
+
+@app.get("/fhir/$export-status/{job_id}", tags=["fhir"])
+async def bulk_export_status(job_id: str, request: Request):
+    ctx, job = await _own_job(request, job_id)
+    if job["status"] == "in-progress":
+        return Response(status_code=202, headers={"X-Progress": f"{len(job['output'])} of {len(job['types'])} types done",
+                                                  "Retry-After": "5"})
+    if job["status"] == "cancelled":
+        raise ApiError(404, "not-found", "This export was cancelled.")
+    if job["status"] == "failed":
+        raise ApiError(500, "exception", f"The export failed: {job.get('message', 'unknown error')}")
+    base = f"{request.base_url}fhir/$export-file/{job_id}/"
+    return respond({"transactionTime": job["transactionTime"], "request": job["request"], "requiresAccessToken": True,
+                    "output": [{"type": o["type"], "url": base + o["file"], "count": o["count"]} for o in job["output"]],
+                    "error": [{"type": e["type"], "url": base + e["file"]} for e in job["error"]]})
+
+
+@app.delete("/fhir/$export-status/{job_id}", tags=["fhir"])
+async def bulk_export_cancel(job_id: str, request: Request):
+    ctx, job = await _own_job(request, job_id)
+    s = settings()
+    job["status"] = "cancelled"
+    await bulk.save(request.app.state.cache, job, s.export_ttl_h * 3600)
+    bulk.remove_files(s.export_dir, job_id)
+    await audit(request, ctx, "success", kind="fhir-export", rtype="$export", reasons=["export cancelled and its files deleted"])
+    return Response(status_code=202)
+
+
+@app.get("/fhir/$export-file/{job_id}/{name}", tags=["fhir"])
+async def bulk_export_file(job_id: str, name: str, request: Request):
+    ctx, job = await _own_job(request, job_id)
+    files = {o["file"]: o for o in job["output"] + job["error"]}
+    if job["status"] != "completed" or name not in files:
+        raise ApiError(404, "not-found", "No such file in this export.")
+    path = os.path.join(bulk.job_dir(settings().export_dir, job_id), name)
+    if not os.path.exists(path):
+        raise ApiError(404, "not-found", "The file has expired.")
+    await audit(request, ctx, "success", kind="fhir-export", rtype=files[name]["type"], count=files[name].get("count"),
+                reasons=[f"export file downloaded: {name}"])
+    return FileResponse(path, media_type=NDJSON)
 
 
 # FHIR --------------------------------------------------------------------------------------------

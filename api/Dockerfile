@@ -6,7 +6,7 @@ ARG DEV=false
 RUN pip install --no-cache-dir -r requirements.txt && if [ "$DEV" = "true" ]; then pip install --no-cache-dir -r requirements-dev.txt; fi
 COPY app ./app
 COPY tests ./tests
-RUN useradd --system --uid 10001 api
+RUN useradd --system --uid 10001 api && mkdir -p /exports && chown api /exports
 USER api
 EXPOSE 8000
 ENV PROMETHEUS_MULTIPROC_DIR=/tmp/prom
