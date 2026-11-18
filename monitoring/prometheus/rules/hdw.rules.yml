@@ -136,6 +136,32 @@ groups:
             10 minutes (now {{ $value | humanize }}). Source changes, or for connect-sink-audit the
             audit events, are reaching the warehouse late.
 
+  - name: hdw-replica
+    rules:
+      - alert: ReplicaLagging
+        expr: hdw_replica_lag_seconds > 300
+        for: 10m
+        labels:
+          severity: warning
+          component: warehouse
+        annotations:
+          summary: The standby replica is more than 5 minutes behind the warehouse
+          description: >-
+            Standby {{ $labels.standby }} is {{ $value | humanizeDuration }} behind.
+            A failover now would lose the most recent changes.
+
+      - alert: ReplicationSlotInactive
+        expr: hdw_replication_slot_retained_bytes > 0
+        for: 30m
+        labels:
+          severity: warning
+          component: warehouse
+        annotations:
+          summary: A standby replica has been disconnected for 30 minutes and the warehouse is keeping WAL for it
+          description: >-
+            Slot {{ $labels.slot }} holds {{ $value | humanize1024 }}B of WAL. It grows until the standby returns or the
+            slot is dropped, and can fill the warehouse's disk.
+
   - name: hdw-compliance
     rules:
       - alert: BreakGlassUsed

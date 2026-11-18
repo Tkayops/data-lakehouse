@@ -56,3 +56,23 @@ metrics:
         FROM pg_stat_user_tables
        WHERE (schemaname, relname) IN (('core', 'patient'), ('clinical_inpatient', 'admission'),
                                        ('clinical_outpatient', 'visit'), ('claims', 'claim'), ('finance', 'invoice'))
+
+  # Standby replica (profile replica). Both are absent when no standby has ever been set up.
+  - metric_name: hdw_replica_lag_seconds
+    type: gauge
+    help: Seconds the standby is behind the warehouse (pg_stat_replication.replay_lag), per connected standby.
+    key_labels: [standby]
+    values: [lag_seconds]
+    query: |
+      SELECT application_name AS standby, coalesce(extract(epoch FROM replay_lag), 0)::float8 AS lag_seconds
+        FROM pg_stat_replication
+
+  - metric_name: hdw_replication_slot_retained_bytes
+    type: gauge
+    help: WAL the warehouse keeps for a replication slot whose standby is not connected (bytes; 0 while connected).
+    key_labels: [slot]
+    values: [retained_bytes]
+    query: |
+      SELECT slot_name AS slot,
+             CASE WHEN active THEN 0 ELSE coalesce(pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn), 0) END::float8 AS retained_bytes
+        FROM pg_replication_slots

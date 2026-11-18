@@ -278,3 +278,56 @@ tests:
                 (kafka-exporter also stops when Kafka is unreachable), a warehouse metric query is failing
                 (for example a missing grant for hdw_monitor), or the hdw_* metrics are absent. Until it is
                 fixed, alerts such as WarehouseDown, PipelineStale and BreakGlassUsed cannot fire.
+
+  # ReplicaLagging: a standby falls 10 minutes behind, fires after 10 minutes, clears when it catches up.
+  - name: ReplicaLagging fires after 10m over 300s and resolves
+    interval: 1m
+    input_series:
+      - series: 'hdw_replica_lag_seconds{instance="sql-exporter:9399",job="sql-exporter",standby="warehouse-replica"}'
+        values: '0 0 600x15 0x5'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: ReplicaLagging
+        exp_alerts: []
+      - eval_time: 13m
+        alertname: ReplicaLagging
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: warehouse
+              instance: sql-exporter:9399
+              job: sql-exporter
+              standby: warehouse-replica
+            exp_annotations:
+              summary: The standby replica is more than 5 minutes behind the warehouse
+              description: >-
+                Standby warehouse-replica is 10m 0s behind.
+                A failover now would lose the most recent changes.
+      - eval_time: 20m
+        alertname: ReplicaLagging
+        exp_alerts: []
+
+  # ReplicationSlotInactive: only after 30 minutes of retained WAL.
+  - name: ReplicationSlotInactive fires after 30m of retained WAL
+    interval: 1m
+    input_series:
+      - series: 'hdw_replication_slot_retained_bytes{instance="sql-exporter:9399",job="sql-exporter",slot="hdw_replica"}'
+        values: '0 1048576x40'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: ReplicationSlotInactive
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: ReplicationSlotInactive
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: warehouse
+              instance: sql-exporter:9399
+              job: sql-exporter
+              slot: hdw_replica
+            exp_annotations:
+              summary: A standby replica has been disconnected for 30 minutes and the warehouse is keeping WAL for it
+              description: >-
+                Slot hdw_replica holds 1MiB of WAL. It grows until the standby returns or the
+                slot is dropped, and can fill the warehouse's disk.

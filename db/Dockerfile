@@ -6,6 +6,7 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends barman-cli-cloud python3-boto3 postgresql-18-pgaudit \
  && rm -rf /var/lib/apt/lists/*
 COPY backup/ /opt/hdw-backup/
-COPY hdw-entrypoint.sh /usr/local/bin/hdw-entrypoint.sh
+COPY hdw-entrypoint.sh replica-entrypoint.sh /usr/local/bin/
+COPY pg_hba.conf /etc/hdw/pg_hba.conf
 ENTRYPOINT ["hdw-entrypoint.sh"]
 CMD ["postgres"]

@@ -36,7 +36,7 @@ services:
       postgres -c shared_preload_libraries=pg_stat_statements,pgaudit -c shared_buffers=256MB -c work_mem=16MB
                -c pgaudit.log=none -c pgaudit.log_relation=on -c pgaudit.log_parameter=off
                -c "log_line_prefix=%m [%p] user=%u db=%d app=%a client=%h "
-               -c max_connections=80 -c log_min_duration_statement=1000 -c jit=off
+               -c max_connections=80 -c log_min_duration_statement=1000 -c jit=off -c hba_file=/etc/hdw/pg_hba.conf
                -c archive_mode=on -c archive_timeout=60
                -c 'archive_command=barman-cloud-wal-archive --endpoint-url http://objectstore:8333 --gzip s3://hdw-backups/warehouse warehouse %p'
     ports: ["127.0.0.1:5433:5432"]
@@ -46,6 +46,39 @@ services:
       - ./certs/server:/tls:ro
     healthcheck: { test: ["CMD-SHELL", "pg_isready -U postgres -d hdw"], <<: *pg-health }
     networks: [hdw, hdw-ml]   # hdw-ml: notebooks and training jobs, as hdw_ml
+
+  warehouse-replica:
+    # Hot standby (profile replica): streams every change from the warehouse, read-only, ready to be promoted if the
+    # warehouse is lost (scripts/replica-drill.sh checks it; failover steps in README). On first start it copies the
+    # warehouse (db/replica-entrypoint.sh). Not started by default, to save memory on a laptop.
+    image: hdw/postgres:18.6-barman
+    profiles: [replica]
+    restart: unless-stopped
+    entrypoint: ["replica-entrypoint.sh"]
+    environment:
+      POSTGRES_PASSWORD: ${WAREHOUSE_SUPERUSER_PASSWORD:?}
+      HDW_REPLICATOR_PASSWORD: ${HDW_REPLICATOR_PASSWORD:?run scripts/init-env.sh, which adds it}
+      AWS_ACCESS_KEY_ID: ${HDW_S3_ACCESS_KEY:?}
+      AWS_SECRET_ACCESS_KEY: ${HDW_S3_SECRET_KEY:?}
+      AWS_DEFAULT_REGION: us-east-1
+    # The warehouse's settings, so a promoted standby behaves the same (WAL archiving starts only once promoted).
+    command: >-
+      postgres -c shared_preload_libraries=pg_stat_statements,pgaudit -c shared_buffers=256MB -c work_mem=16MB
+               -c pgaudit.log=none -c pgaudit.log_relation=on -c pgaudit.log_parameter=off
+               -c "log_line_prefix=%m [%p] user=%u db=%d app=%a client=%h "
+               -c max_connections=80 -c log_min_duration_statement=1000 -c jit=off -c hba_file=/etc/hdw/pg_hba.conf
+               -c hot_standby=on -c hot_standby_feedback=on
+               -c archive_mode=on -c archive_timeout=60
+               -c 'archive_command=barman-cloud-wal-archive --endpoint-url http://objectstore:8333 --gzip s3://hdw-backups/warehouse warehouse %p'
+    volumes:
+      - warehouse-replica-data:/var/lib/postgresql
+      - ./certs/server:/tls:ro
+    depends_on:
+      warehouse: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U postgres -d hdw"], <<: *pg-health }
+    mem_limit: 768m
+    networks: [hdw]
 
   migrate:
     image: postgres:18.6
@@ -64,6 +97,7 @@ services:
       HDW_AUDITOR_PASSWORD: ${HDW_AUDITOR_PASSWORD}
       HDW_MONITOR_PASSWORD: ${HDW_MONITOR_PASSWORD}
       HDW_ARCHIVER_PASSWORD: ${HDW_ARCHIVER_PASSWORD}
+      HDW_REPLICATOR_PASSWORD: ${HDW_REPLICATOR_PASSWORD:-}
       HDW_DBT_PASSWORD: ${HDW_DBT_PASSWORD}
       HDW_RESEARCH_KEY: ${HDW_RESEARCH_KEY}
       # Column encryption key (migration 022), sent as a connection setting so it never appears in a statement.
@@ -304,6 +338,7 @@ networks:
 
 volumes:
   api-exports:
+  warehouse-replica-data:
   objectstore-data:
   warehouse-data:
   source-data:
