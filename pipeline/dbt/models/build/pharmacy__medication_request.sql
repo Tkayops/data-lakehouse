@@ -6,3 +6,10 @@ select p.prescription_no as prescription_id, pi.patient_id, 'ehr:' || p.encounte
        p.updated_at as source_recorded_at
 from {{ source('ehr', 'prescriptions') }} p
 join {{ ref('core__patient_identifier') }} pi on pi.source_system = 'ehr' and pi.source_patient_id = p.patient_no
+union all
+-- SIMBIS prescriptions (migration 037).
+select mr.prescription_id, pi.patient_id, mr.encounter_id, mr.facility_id, mr.prescriber_provider_id, mr.product_id,
+       mr.dosage_text, mr.quantity, mr.duration_days, mr.reason_icd10, mr.prescribed_at, mr.status,
+       mr.confidentiality::char(1), {{ tag_array('mr.sensitivity') }}, mr.source_recorded_at
+from {{ source('simbis', 'medication_requests') }} mr
+join {{ ref('core__patient_identifier') }} pi on pi.source_system = 'simbis' and pi.source_patient_id = mr.patientcode

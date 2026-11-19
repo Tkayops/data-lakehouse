@@ -15,6 +15,7 @@ include:
   - compose/audit-search.yml   # OpenSearch and Fluent Bit: audit search for investigations
   - compose/vault.yml          # OpenBao: secrets vault
   - compose/nifi.yml           # Apache NiFi: sources that cannot do change capture
+  - compose/simbis.yml         # SIMBIS: restore the dump and load its patients
 
 x-pg-health: &pg-health
   interval: 5s
