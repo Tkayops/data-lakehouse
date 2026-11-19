@@ -1,6 +1,6 @@
 # Image vulnerability scan
 
-Trivy 0.76.1, 18 November 2026, HIGH and CRITICAL only (`scripts/scan-images.sh`). "Fixable" means a fixed version of the package exists.
+Trivy 0.76.1, 19 November 2026, HIGH and CRITICAL only (`scripts/scan-images.sh`). "Fixable" means a fixed version of the package exists.
 
 | Image | Critical (fixable) | High (fixable) |
 |---|---|---|
@@ -21,6 +21,7 @@ Trivy 0.76.1, 18 November 2026, HIGH and CRITICAL only (`scripts/scan-images.sh`
 | `hdw/kafka:4.4.0-patched` | 0 (0) | 3 (3) |
 | `hdw/ml-monitor:0.7.23` | 0 (0) | 48 (1) |
 | `hdw/mlflow:3.17.2` | 0 (0) | 48 (1) |
+| `hdw/nifi:2.12.0` | 3 (0) | 153 (8) |
 | `hdw/postgres:18.6-barman` | 2 (1) | 174 (26) |
 | `hdw/superset:6.1.0-oidc` | 7 (5) | 254 (65) |
 | `hdw/tls-proxy:1.30.5-patched` | 0 (0) | 3 (3) |
@@ -34,7 +35,7 @@ Trivy 0.76.1, 18 November 2026, HIGH and CRITICAL only (`scripts/scan-images.sh`
 | `quay.io/keycloak/keycloak:26.8.2` | 0 (0) | 6 (1) |
 | `valkey/valkey:9.0` | 0 (0) | 49 (3) |
 
-**Total:** 25 critical (14 fixable), 1419 high (309 fixable), in 29 images.
+**Total:** 28 critical (14 fixable), 1572 high (317 fixable), in 30 images.
 
 ## Critical findings
 
@@ -52,6 +53,9 @@ Trivy 0.76.1, 18 November 2026, HIGH and CRITICAL only (`scripts/scan-images.sh`
 | `hdw/airflow:3.3.2-dbt` | GHSA-6q48-6c7w-9gw2 | certifi | 2026.6.17 | 2026.10.18 | Python |
 | `hdw/apisix:3.19.0-patched` | CVE-2023-45853 | zlib1g | 1:1.2.13.dfsg-1 | no fix yet | hdw_apisix_3.19.0-patched.tar (debian 12.15) |
 | `hdw/apisix:3.19.0-patched` | CVE-2026-6653 | libxml2 | 2.9.14+dfsg-1.3~deb12u6 | no fix yet | hdw_apisix_3.19.0-patched.tar (debian 12.15) |
+| `hdw/nifi:2.12.0` | CVE-2023-45853 | zlib1g | 1:1.2.13.dfsg-1 | no fix yet | hdw_nifi_2.12.0.tar (debian 12.15) |
+| `hdw/nifi:2.12.0` | CVE-2025-7458 | libsqlite3-0 | 3.40.1-2+deb12u2 | no fix yet | hdw_nifi_2.12.0.tar (debian 12.15) |
+| `hdw/nifi:2.12.0` | CVE-2026-6653 | libxml2 | 2.9.14+dfsg-1.3~deb12u6 | no fix yet | hdw_nifi_2.12.0.tar (debian 12.15) |
 | `hdw/postgres:18.6-barman` | CVE-2025-68121 | stdlib | v1.24.6 | 1.24.13, 1.25.7, 1.26.0-rc.3 | gosu |
 | `hdw/postgres:18.6-barman` | CVE-2026-6653 | libxml2 | 2.12.7+dfsg+really2.9.14-2.1+deb13u3 | no fix yet | hdw_postgres_18.6-barman.tar (debian 13.7) |
 | `hdw/superset:6.1.0-oidc` | CVE-2023-45853 | zlib1g | 1:1.2.13.dfsg-1 | no fix yet | hdw_superset_6.1.0-oidc.tar (debian 12.15) |
