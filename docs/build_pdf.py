@@ -460,7 +460,7 @@ story += [table([["Link", "Foreign key", "Question it answers"],
                 [0.18, 0.42, 0.4], bold_first=True)]
 story += H2("Design choices")
 story += bullets([
-    "**Enterprise patient ID:** the same national ID in any source maps to one `patient_id`. The source identities are kept in `core.patient_identifier`.",
+    "**Afya ID:** every person has one random ID, `AFY-XXXX-XXXX-XXC`, held in `patient_id`. A register (schema `mpi`) links every identifier they are known by (hospital numbers, national ID, SHA and insurance numbers) as keyed hashes; records are matched by identifier, then by a score, and uncertain matches go to a person. Anyone allowed can find a person by any of those numbers (`POST /fhir/Patient/_search`) and pull the whole record (`$everything`).",
     "**Research ID:** a keyed hash (HMAC-SHA256) of the patient ID. The key sits in a table only the owner role can read, and never appears in SQL text or logs. Stay keys for ML use the same key, domain-separated.",
     "**Timestamps:** facts carry the event time, the source-recorded time and the load time, so ML features can be computed as known at the time.",
     "**Performance:** vital signs and audit events are partitioned by month. Patient, encounter and time columns are indexed, and the general ledger uses a BRIN index.",
@@ -644,8 +644,8 @@ story += [table([["Requirement", "Control", "Status"],
                  ["AI and ML", "De-identified, consent-filtered training data; notebooks on an isolated network; model approval recorded; prediction reads audited", "Built, tested; predictions stored and audited; drift checked weekly"]],
                 [0.2, 0.58, 0.22], bold_first=True),
           P("These controls map to the HIPAA Security Rule, GDPR and most national health-data laws.", "small"),
-          P("**Security checklist** (`docs/security-checklist.md`, 18 November 2026): 61 controls, each with its status, evidence "
-            "and gate. 51 are done, 2 partial, 3 open and 5 need people or paperwork. Of the 14 that gate real patient data, "
+          P("**Security checklist** (`docs/security-checklist.md`, 19 November 2026): 62 controls, each with its status, evidence "
+            "and gate. 52 are done, 2 partial, 3 open and 5 need people or paperwork. Of the 14 that gate real patient data, "
             "eight are built into **real-data mode** (`compose.realdata.yml`, started with `scripts/realdata.sh`, whose "
             "pre-flight refuses dev secrets and plain addresses): one-time codes for every person, no test users or password "
             "grant, Keycloak-only tokens, TLS, database session audit, alert email and the image scan. Left: encrypted "

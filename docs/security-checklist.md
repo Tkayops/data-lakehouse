@@ -2,7 +2,7 @@
 
 For the pilot's go/no-go review. Each control has a status, the evidence for it, and a gate: what must be done
 **before real patient data** reaches the test server, and what can wait until **production**. Checked against the code
-on 18 November 2026; the platform holds synthetic data only.
+on 19 November 2026; the platform holds synthetic data only.
 
 **Status:** Done (built and tested) · Partial · Open (not built) · Process (needs people or paperwork, not code)
 
@@ -15,7 +15,7 @@ listed here.
 
 | | Done | Partial | Open | Process |
 |---|---|---|---|---|
-| Controls | 51 | 2 | 3 | 5 |
+| Controls | 52 | 2 | 3 | 5 |
 
 **Before real patient data (go/no-go):** 14 controls are marked **Real data**. Eight are built into real-data mode
 (`compose.realdata.yml`, started with `scripts/realdata.sh`): one-time codes, no test users or password grant,
@@ -53,6 +53,7 @@ assessment and agreements, access review, incident response, staff training).
 | 2.6 | Free-text search refused where text would be masked | Done | API tests | |
 | 2.7 | Impact assessment (DPIA), lawful basis, data-sharing agreement with each partner | Process | Not started | **Real data** |
 | 2.8 | Retention periods for audit, raw archive and backups, enforced | Done ⚙ (periods to confirm) | `governance.retention_policy` (migration 023): access log and publish records 7 years, pipeline and quality logs 2 years, raw archive 7 years, backups 7 days. Enforced daily by the DAG `hdw_retention_daily` (whole months dropped), the archiver (rows deleted, snapshots older than 7 days expired, unreferenced files removed) and the backup sidecar; each run in `audit.pipeline_run`. The periods are placeholders until the data protection officer confirms them (2.7); the pgAudit log is kept 7 days on the server and 7 years in OpenSearch (3.7) | Production |
+| 2.9 | One patient identifier that reveals nothing; lookups by identifier limited and watched | Done ⚙ | Afya ID (migration 029): random, with a check character, replacing an ID that could be reversed to the national ID. Identifiers held only as keyed hashes and encrypted values; lookups by POST only, never logged, unknown and hidden answered alike, policy action `lookup` per role and identifier type, 30 a minute at the gateway, alerts on guessing and volume; data stewards' side-by-side view needs a reason and raises an alert | Production |
 
 ## 3. Audit and monitoring
 
