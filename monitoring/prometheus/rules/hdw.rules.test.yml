@@ -365,3 +365,31 @@ tests:
               description: >-
                 One person made 21 lookups that found nobody in 15 minutes: possibly trying national IDs or
                 hospital numbers in turn. Check who in the audit search (lookups, outcome not found).
+
+  # NiFiLandingStale: only once the age passes 26 hours, for 15 minutes; clears at the next landing.
+  - name: NiFiLandingStale fires after a day without a landing and resolves
+    interval: 5m
+    input_series:
+      - series: 'hdw_nifi_landing_age_seconds{instance="sql-exporter:9399",job="sql-exporter",source="legacy.bed_status"}'
+        values: '93000+300x12 60x5'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: NiFiLandingStale
+        exp_alerts: []
+      - eval_time: 30m
+        alertname: NiFiLandingStale
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: pipeline
+              instance: sql-exporter:9399
+              job: sql-exporter
+              source: legacy.bed_status
+            exp_annotations:
+              summary: NiFi has landed nothing from a polled source for over a day
+              description: >-
+                Nothing from legacy.bed_status has landed for 1d 2h 20m 0s; its nightly full read
+                should land every row daily. Check the flow at https://localhost:8446/nifi (queues, bulletins).
+      - eval_time: 80m
+        alertname: NiFiLandingStale
+        exp_alerts: []

@@ -150,6 +150,18 @@ groups:
             Standby {{ $labels.standby }} is {{ $value | humanizeDuration }} behind.
             A failover now would lose the most recent changes.
 
+      - alert: NiFiLandingStale
+        expr: hdw_nifi_landing_age_seconds > 26 * 3600
+        for: 15m
+        labels:
+          severity: warning
+          component: pipeline
+        annotations:
+          summary: NiFi has landed nothing from a polled source for over a day
+          description: >-
+            Nothing from {{ $labels.source }} has landed for {{ $value | humanizeDuration }}; its nightly full read
+            should land every row daily. Check the flow at https://localhost:8446/nifi (queues, bulletins).
+
       - alert: ReplicationSlotInactive
         expr: hdw_replication_slot_retained_bytes > 0
         for: 30m

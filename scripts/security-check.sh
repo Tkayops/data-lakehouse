@@ -20,7 +20,7 @@ laptop_only() { if [ "$REALDATA" = 1 ]; then fail "$1"; else warn "$1"; fi; }
 pass() { echo "PASS  $1"; }
 warn() { echo "WARN  $1"; warns=$((warns + 1)); }
 fail() { echo "FAIL  $1"; fails=$((fails + 1)); }
-PROFILES="--profile core --profile pipeline --profile orchestration --profile monitoring --profile ml --profile identity --profile bi --profile exchange --profile tools --profile ml-jobs --profile replica --profile audit-search --profile vault"
+PROFILES="--profile core --profile pipeline --profile orchestration --profile monitoring --profile ml --profile identity --profile bi --profile exchange --profile tools --profile ml-jobs --profile replica --profile audit-search --profile vault --profile nifi"
 
 # Secrets -----------------------------------------------------------------------------------------------------
 for f in .env identity/keycloak/dev-users.env; do

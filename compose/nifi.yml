@@ -1,0 +1,73 @@
+# Apache NiFi (profile nifi, migration 031): moves data from sources that cannot do change capture. The demo flow polls
+# the old bed board (legacy.bed_status in source-ehr) into staging.legacy_bed_status and Kafka topic
+# nifi.legacy.bed_status. nifi-setup builds the flow through NiFi's REST API (pipeline/nifi/setup_flow.py) and can be
+# re-run: it replaces the flow's process group.
+#
+#   docker compose --profile core --profile pipeline --profile nifi up -d
+#
+# The UI: https://localhost:8446/nifi, user "admin", password NIFI_ADMIN_PASSWORD in .env. Signed by the local CA
+# (scripts/make-certs.sh). Included from ../docker-compose.yml; relative paths resolve against this directory.
+
+x-nifi-env: &nifi-env
+  NIFI_SENSITIVE_PROPS_KEY: ${NIFI_SENSITIVE_PROPS_KEY:-}   # encrypts the passwords NiFi keeps in its flow
+
+services:
+  nifi:
+    build: ../pipeline/nifi
+    image: hdw/nifi:2.12.0
+    profiles: [nifi]
+    restart: unless-stopped
+    depends_on:
+      kafka: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+    environment:
+      <<: *nifi-env
+      NIFI_WEB_HTTPS_HOST: 0.0.0.0
+      NIFI_WEB_HTTPS_PORT: "8443"
+      NIFI_WEB_PROXY_HOST: nifi:8443,localhost:8446,127.0.0.1:8446
+      NIFI_JVM_HEAP_INIT: 512m
+      NIFI_JVM_HEAP_MAX: 1g
+      SINGLE_USER_CREDENTIALS_USERNAME: admin
+      SINGLE_USER_CREDENTIALS_PASSWORD: ${NIFI_ADMIN_PASSWORD:-}
+    volumes:
+      - ../certs/nifi:/certs:ro
+      - nifi-flow:/opt/nifi/nifi-current/flow
+      - nifi-state:/opt/nifi/nifi-current/state
+      - nifi-database:/opt/nifi/nifi-current/database_repository
+      - nifi-flowfiles:/opt/nifi/nifi-current/flowfile_repository
+      - nifi-content:/opt/nifi/nifi-current/content_repository
+      - nifi-provenance:/opt/nifi/nifi-current/provenance_repository
+    ports: ["127.0.0.1:8446:8443"]
+    mem_limit: 1600m
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "--cacert", "/certs/ca.crt", "https://localhost:8443/nifi-api/authentication/configuration"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 60s
+    networks: [hdw]
+
+  nifi-setup:
+    image: hdw/nifi:2.12.0
+    profiles: [nifi]
+    depends_on:
+      nifi: { condition: service_healthy }
+    entrypoint: ["python3", "/setup/setup_flow.py"]
+    environment:
+      NIFI_URL: https://nifi:8443/nifi-api
+      NIFI_ADMIN_PASSWORD: ${NIFI_ADMIN_PASSWORD:-}
+      NIFI_SOURCE_PASSWORD: ${NIFI_SOURCE_PASSWORD:-}
+      HDW_NIFI_PASSWORD: ${HDW_NIFI_PASSWORD:-}
+    volumes:
+      - ../pipeline/nifi/setup_flow.py:/setup/setup_flow.py:ro
+      - ../certs/nifi/ca.crt:/certs/ca.crt:ro
+    restart: "no"
+    networks: [hdw]
+
+volumes:
+  nifi-flow:
+  nifi-state:
+  nifi-database:
+  nifi-flowfiles:
+  nifi-content:
+  nifi-provenance:

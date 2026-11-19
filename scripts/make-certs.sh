@@ -5,6 +5,7 @@
 #   certs/server/  server.crt, server.key and ca.crt: what the warehouse and the TLS proxy read
 #   certs/opensearch/  node.crt, node.key (PKCS#8) and ca.crt: OpenSearch (profile audit-search)
 #   certs/openbao/     node.crt, node.key and ca.crt: OpenBao (profile vault)
+#   certs/nifi/        node.crt, node.key (PKCS#8) and ca.crt: NiFi (profile nifi)
 #
 #   scripts/make-certs.sh                       names: localhost and the service names inside Docker
 #   HDW_PUBLIC_HOST=data.hospital.example scripts/make-certs.sh   adds the server's own name
@@ -59,6 +60,20 @@ if [ ! -f openbao/node.key ]; then
   chmod 600 openbao/node.key
   chmod 644 openbao/node.crt openbao/ca.crt
   echo "made certs/openbao/node.crt (secrets vault)"
+fi
+# NiFi (profile nifi): its HTTPS certificate, PEM, read by NiFi's own user (uid 1000).
+if [ ! -f nifi/node.key ]; then
+  mkdir -p nifi
+  openssl req -newkey rsa:3072 -nodes -keyout nifi/node.rsa -out nifi.csr -subj "/CN=nifi" 2>/dev/null
+  printf 'subjectAltName=DNS:nifi,DNS:localhost,IP:127.0.0.1\nextendedKeyUsage=serverAuth\nkeyUsage=critical,digitalSignature,keyEncipherment\n' > nifi.ext
+  openssl x509 -req -in nifi.csr -CA ca/ca.crt -CAkey ca/ca.key -CAcreateserial -days 397 -out nifi/node.crt \
+    -extfile nifi.ext 2>/dev/null
+  openssl pkcs8 -topk8 -nocrypt -in nifi/node.rsa -out nifi/node.key
+  rm -f nifi.csr nifi.ext nifi/node.rsa
+  cp ca/ca.crt nifi/ca.crt
+  chmod 600 nifi/node.key
+  chmod 644 nifi/node.crt nifi/ca.crt
+  echo "made certs/nifi/node.crt (NiFi)"
 fi
 chmod 600 ca/ca.key server/server.key
 chmod 644 ca/ca.crt server/server.crt server/ca.crt

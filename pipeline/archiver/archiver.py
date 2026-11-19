@@ -1,4 +1,5 @@
-"""Raw archive: copies every change event on the src.* Kafka topics into the Iceberg table raw.cdc_events.
+"""Raw archive: copies every change event on the src.* Kafka topics (Debezium) and every polled row on the nifi.*
+topics (NiFi, migration 031) into the Iceberg table raw.cdc_events.
 
 At-least-once: Kafka offsets are committed only after the Iceberg commit succeeds. If a batch is ever written twice,
 (topic, kafka_partition, kafka_offset) identifies the duplicate.
@@ -23,7 +24,28 @@ BATCH_MAX, WAIT_MS = 5000, 5000
 RETENTION_EVERY_S = 24 * 3600
 
 
+def nifi_row(msg, now):
+    """A NiFi topic, nifi.<schema>.<table>: each message is one row as it stood when polled (plain JSON, keyed by the
+    row's primary key). Polling cannot tell an insert from an update, so op is "r", a read, as in a snapshot."""
+    _, schema, tbl = msg.topic.split(".", 2)
+    after = json.loads(msg.value)
+    ts = after.get("updated_at")
+    when = None
+    if isinstance(ts, str) and ts.isdigit():
+        ts = int(ts)
+    if isinstance(ts, (int, float)):        # epoch milliseconds
+        when = dt.datetime.fromtimestamp(ts / 1000, dt.timezone.utc)
+    elif isinstance(ts, str):
+        when = dt.datetime.fromisoformat(ts.replace("Z", "+00:00"))
+    return {"topic": msg.topic, "kafka_partition": msg.partition, "kafka_offset": msg.offset,
+            "source_schema": schema, "source_table": tbl, "op": "r", "source_ts": when,
+            "record_key": json.dumps({"key": msg.key.decode()}) if msg.key else None,
+            "before": None, "after": json.dumps(after), "archived_at": now}
+
+
 def row(msg, now):
+    if msg.topic.startswith("nifi."):
+        return nifi_row(msg, now)
     value = json.loads(msg.value)
     p = value.get("payload", value)
     src = p.get("source") or {}
@@ -44,7 +66,7 @@ async def main():
     fields = sealing.sealed_fields(eng)
     consumer = AIOKafkaConsumer(bootstrap_servers=os.environ["KAFKA_BOOTSTRAP"], group_id="hdw-archiver",
                                 enable_auto_commit=False, auto_offset_reset="earliest", metadata_max_age_ms=30000)
-    consumer.subscribe(pattern=r"^src\..*")
+    consumer.subscribe(pattern=r"^(src|nifi)\..*")
     await consumer.start()
     print("archiver: started", flush=True)
     next_retention = time.monotonic() + 60  # first run a minute after start, then daily

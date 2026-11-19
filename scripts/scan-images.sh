@@ -13,7 +13,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cache=.scan-cache
 mkdir -p "$cache"
-PROFILES="--profile core --profile pipeline --profile orchestration --profile monitoring --profile ml --profile identity --profile bi --profile exchange --profile tools --profile ml-jobs"
+PROFILES="--profile core --profile pipeline --profile orchestration --profile monitoring --profile ml --profile identity --profile bi --profile exchange --profile tools --profile ml-jobs --profile replica --profile audit-search --profile vault --profile nifi"
 if [ "$#" -gt 0 ]; then images="$*"; else
   images=$( { docker compose $PROFILES config --images; HDW_KEYCLOAK_PUBLIC_URL=https://x HDW_ALERT_SMTP=x HDW_ALERT_EMAIL_FROM=x HDW_ALERT_EMAIL_TO=x docker compose -f docker-compose.yml -f compose.realdata.yml $PROFILES config --images 2>/dev/null || true; } | sort -u)
 fi

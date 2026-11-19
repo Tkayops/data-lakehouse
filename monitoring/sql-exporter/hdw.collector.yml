@@ -98,3 +98,12 @@ metrics:
     values: [most_lookups]
     query: |
       SELECT most_lookups::float8 AS most_lookups FROM audit.lookup_maxima('1 hour')
+
+  # NiFi (migration 031): sources polled instead of change capture. Absent until NiFi has landed something.
+  - metric_name: hdw_nifi_landing_age_seconds
+    type: gauge
+    help: Seconds since NiFi last landed a row from this source (its nightly full read lands every row daily).
+    key_labels: [source]
+    values: [age_seconds]
+    query: |
+      SELECT source, age_seconds FROM audit.nifi_landing_age() WHERE age_seconds IS NOT NULL
