@@ -1,0 +1,211 @@
+"""Afya ID (migration 029): find a person by any identifier, pull their whole record, and the research view.
+
+    POST /fhir/Patient/_search              identifier=<system>|<value> (a POST, so the identifier is in no URL or log)
+    GET  /fhir/Patient/{afya-id}/$everything  every part of the record the caller may see, across all facilities
+    GET  /api/v1/afya/{afya-id}/timeline     the same, as one dated list
+    header X-View: research                  data stewards only: the record exactly as research sees it
+
+Registered on the app by main.py (register()), which passes in its shared request handling.
+"""
+import re
+from dataclasses import replace
+from urllib.parse import parse_qs
+
+from fastapi import Request
+
+from . import fhir
+from .auth import Subject
+from .errors import ApiError
+
+FHIR_JSON = "application/fhir+json"
+COMPARTMENT = [n for n, t in fhir.FHIR_TYPES.items() if n != "Patient" and "patient" in t.params]
+MAX_PAGE = 1000
+# Where each resource type keeps the date the timeline sorts by (first one present wins).
+DATE_PATHS = [("period", "start"), ("effectiveDateTime",), ("recordedDate",), ("authoredOn",), ("issued",),
+              ("performedPeriod", "start"), ("whenHandedOver",), ("created",), ("occurrenceDateTime",), ("date",)]
+
+
+def _date(res: dict) -> str | None:
+    for path in DATE_PATHS:
+        v = res
+        for k in path:
+            v = v.get(k) if isinstance(v, dict) else None
+        if isinstance(v, str):
+            return v
+    return None
+
+
+def _summary(res: dict) -> str:
+    for k in ("code", "type", "medicationCodeableConcept", "class"):
+        v = res.get(k)
+        if isinstance(v, list):
+            v = v[0] if v else None
+        if isinstance(v, dict):
+            if v.get("text"):
+                return v["text"]
+            c = (v.get("coding") or [{}])[0]
+            if c.get("display") or c.get("code"):
+                return c.get("display") or c.get("code")
+    return res.get("status", "")
+
+
+def register(app, *, context, authorize, audit, respond, Denied, encode_cursor, decode_cursor, next_url):
+    async def identifier_system(conn, given: str) -> str | None:
+        row = await conn.fetchrow("SELECT code FROM mpi.system WHERE code = $1 OR uri = $1", given)
+        if row:
+            return row["code"]
+        for prefix in ("insurer/", fhir.AFYA_ID_SYSTEM.rsplit("/", 1)[0] + "/insurer/"):
+            if given.startswith(prefix) and re.fullmatch(r"ORG-[A-Z0-9-]+", given[len(prefix):]):
+                return "insurer/" + given[len(prefix):]
+        return None
+
+    async def resolve(request: Request, afya_id: str) -> str:
+        """The current Afya ID (a merged one points at its survivor); 404 when there is none."""
+        async with request.app.state.db.pool.acquire() as conn:
+            current = await conn.fetchval("SELECT coalesce(merged_into, afya_id) FROM mpi.person WHERE afya_id = $1",
+                                          afya_id.strip().upper())
+        if current is None:
+            raise ApiError(404, "not-found", "No person with that Afya ID.")
+        return current
+
+    async def research_view(request: Request, ctx, afya_id: str):
+        """X-View: research. Only a data steward; their own access to the record is checked (and alerted) first,
+        then every read is decided as the research role would be, so the view is exactly what research gets."""
+        if "data_steward" not in (ctx.subject.roles if ctx.subject else []):
+            raise Denied(["the research view is for data stewards only"])
+        await authorize(request, ctx, kind="fhir", rtype="Patient", domains=["core"], action="read", patient=afya_id)
+        research = Subject(id=ctx.subject.id, username=ctx.subject.username, roles=["data_scientist"],
+                           scopes=["user/*.rs", "hdw/*.read"], facility_ids=[], clearance="N", sensitivity=[], org_id=None)
+        return replace(ctx, subject=research, purpose="HRESCH")
+
+    async def everything(request: Request, ctx, afya_id: str, types: list[str], since: str | None,
+                         start: int, after: str | None, limit: int):
+        """Reads each part of the record under its own decision. Returns (resources, refused types, next position)."""
+        out, refused = [], []
+        for i, rtype in enumerate(types):
+            if i < start:
+                continue
+            t = fhir.FHIR_TYPES[rtype]
+            try:
+                decision = await authorize(request, ctx, kind="fhir", rtype=rtype, domains=t.domains({}), action="search",
+                                           patient=afya_id)
+            except Denied:
+                refused.append(rtype)
+                continue
+            mask = set(decision.get("mask_tags") or [])
+            src = t.sql({})
+            where, args = (["t.id = $1"] if rtype == "Patient" else ["t.patient_id = $1"]), [afya_id]
+            if since and t.date_param:
+                args.append(since)
+                where.append(f"t.{t.date_param[1]} >= (${len(args)}::text)::timestamptz")
+            if after and i == start:
+                args.append(after)
+                where.append(f"t.id > ${len(args)}")
+            room = limit - len(out)
+            sql = (f"SELECT t.* FROM {src} t" if rtype == "Patient"
+                   else f"SELECT t.*, p.research_id FROM {src} t LEFT JOIN core.patient p ON p.patient_id = t.patient_id") \
+                + f" WHERE {' AND '.join(where)} ORDER BY t.id LIMIT {room + 1}"
+            async with request.app.state.db.governed(decision.get("row_filter"), ctx.subject) as conn:
+                rows = await conn.fetch(sql, *args)
+            out += [(rtype, t.mapper(dict(r), mask)) for r in rows[:room]]
+            if len(rows) > room:
+                return out, refused, (i, rows[room - 1]["id"])
+        return out, refused, None
+
+    def parse(request: Request) -> tuple[list[str], str | None, int]:
+        q = request.query_params
+        types = ["Patient"] + COMPARTMENT
+        if q.get("_type"):
+            wanted = [x.strip() for x in q["_type"].split(",") if x.strip()]
+            unknown = [x for x in wanted if x not in types]
+            if unknown:
+                raise ApiError(400, "invalid", f"_type: not part of a patient's record: {', '.join(unknown)}.")
+            types = [x for x in types if x in wanted]
+        try:
+            limit = max(1, min(int(q.get("_count", 500)), MAX_PAGE))
+        except ValueError:
+            raise ApiError(400, "invalid", "_count must be a number.") from None
+        return types, q.get("_since"), limit
+
+    @app.post("/fhir/Patient/_search", tags=["fhir"])
+    async def patient_identifier_search(request: Request):
+        """Find a person by an identifier. The value is hashed inside the warehouse (the API's session holds the key)
+        and never logged; the audit trail records only which kind of identifier was used and whether it matched.
+        A person the caller may not see is answered exactly as one who does not exist."""
+        ctx = await context(request)
+        form = parse_qs((await request.body()).decode("utf-8", "replace"), max_num_fields=10)
+        ident = (form.get("identifier") or [""])[0]
+        if "|" not in ident or not ident.split("|", 1)[1].strip():
+            raise ApiError(400, "invalid", "Send identifier=<system>|<value>, for example national-id|12345678.")
+        given, value = ident.split("|", 1)
+        db = request.app.state.db
+        async with db.pool.acquire() as conn:
+            system = await identifier_system(conn, given.strip())
+        if system is None:
+            raise ApiError(400, "invalid", f"Unknown identifier system {given.strip()!r}.")
+        await authorize(request, ctx, kind="fhir", rtype="Patient", domains=["core"], action="lookup",
+                        extra={"identifier_system": system})
+        async with db.pool.acquire() as conn:
+            if system == "afya":
+                afya_id = await conn.fetchval("SELECT coalesce(merged_into, afya_id) FROM mpi.person WHERE afya_id = $1",
+                                              value.strip().upper())
+            else:
+                afya_id = await conn.fetchval("SELECT mpi.find($1, $2)", system, value)
+        entries = []
+        if afya_id:
+            t = fhir.FHIR_TYPES["Patient"]
+            try:
+                decision = await authorize(request, ctx, kind="fhir", rtype="Patient", domains=["core"], action="read",
+                                           patient=afya_id)
+                async with db.governed(decision.get("row_filter"), ctx.subject) as conn:
+                    row = await conn.fetchrow(f"SELECT t.* FROM {t.sql({})} t WHERE t.id = $1", afya_id)
+                if row:
+                    res = fhir.map_patient(dict(row), set(decision.get("mask_tags") or []))
+                    entries.append({"fullUrl": f"{request.base_url}fhir/Patient/{res['id']}", "resource": res,
+                                    "search": {"mode": "match"}})
+            except Denied:
+                pass  # recorded by authorize; the caller sees "not found"
+        await audit(request, ctx, "success", kind="fhir-lookup", rtype="Patient",
+                    patient=afya_id if entries else None, count=len(entries),
+                    reasons=[f"identifier lookup by {system}: {'found' if entries else 'not found'}"])
+        return respond({"resourceType": "Bundle", "type": "searchset", "total": len(entries), "entry": entries},
+                       media_type=FHIR_JSON)
+
+    @app.get("/fhir/Patient/{rid}/$everything", tags=["fhir"])
+    async def patient_everything(rid: str, request: Request):
+        ctx = await context(request)
+        afya_id = await resolve(request, rid)
+        view = request.headers.get("x-view", "").lower()
+        reader = await research_view(request, ctx, afya_id) if view == "research" else ctx
+        types, since, limit = parse(request)
+        start, after = (0, None)
+        if request.query_params.get("_page"):
+            start, after = decode_cursor(request, request.query_params["_page"])
+        resources, refused, nxt = await everything(request, reader, afya_id, types, since, start, after, limit)
+        links = [{"relation": "self", "url": str(request.url)}]
+        if nxt:
+            links.append({"relation": "next", "url": str(request.base_url)[:-1] + next_url(request, encode_cursor(request, list(nxt)), "_page")})
+        await audit(request, ctx, "success", kind="fhir", rtype="Patient/$everything", patient=afya_id, count=len(resources),
+                    reasons=[f"view={view or 'own'}"] + ([f"refused: {', '.join(refused)}"] if refused else []))
+        entries = [{"fullUrl": f"{request.base_url}fhir/{rtype}/{res['id']}", "resource": res, "search": {"mode": "match"}}
+                   for rtype, res in resources]
+        return respond({"resourceType": "Bundle", "type": "searchset", "total": len(entries), "link": links, "entry": entries},
+                       media_type=FHIR_JSON)
+
+    @app.get("/api/v1/afya/{rid}/timeline", tags=["afya"])
+    async def afya_timeline(rid: str, request: Request):
+        """The record as one dated list, newest first, built from the same checked reads as $everything."""
+        ctx = await context(request)
+        afya_id = await resolve(request, rid)
+        view = request.headers.get("x-view", "").lower()
+        reader = await research_view(request, ctx, afya_id) if view == "research" else ctx
+        types, since, limit = parse(request)
+        resources, refused, nxt = await everything(request, reader, afya_id, types, since, 0, None, limit)
+        person = next((res for rtype, res in resources if rtype == "Patient"), None)
+        events = sorted(({"date": _date(res), "kind": rtype, "id": res["id"], "summary": _summary(res),
+                          "status": res.get("status")} for rtype, res in resources if rtype != "Patient"),
+                        key=lambda e: e["date"] or "", reverse=True)
+        await audit(request, ctx, "success", kind="fhir", rtype="Afya/timeline", patient=afya_id, count=len(events),
+                    reasons=[f"view={view or 'own'}"] + ([f"refused: {', '.join(refused)}"] if refused else []))
+        return respond({"afya_id": afya_id if view != "research" else None, "view": view or "own", "patient": person,
+                        "count": len(events), "truncated": nxt is not None, "refused": refused, "events": events})

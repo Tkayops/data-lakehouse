@@ -853,7 +853,7 @@ test_malformed_consents_do_not_crash if {
 test_invalid_action_denied if {
 	d := decide(object.union(req(clinician, "TREAT", encounter), {"action": "delete"}))
 	denied(d)
-	d.reasons == ["invalid action: expected read, search or export, got delete"]
+	d.reasons == ["invalid action: expected read, search, export or lookup, got delete"]
 }
 
 test_invalid_kind_denied if {
@@ -1056,4 +1056,58 @@ test_export_is_for_fhir_only if {
 test_export_needs_a_search_scope if {
 	d := decide(export(data_scientist, "HRESCH", encounter))
 	denied(d)
+}
+
+# ---------------------------------------------------------------------------
+# Identifier lookup (Afya ID): who may find a person by which identifier
+# ---------------------------------------------------------------------------
+
+patient_res := {"kind": "fhir", "type": "Patient", "domains": ["core"]}
+
+lookup(subject, purpose, system) := object.union(req(subject, purpose, object.union(patient_res, {"identifier_system": system})), {"action": "lookup"})
+
+claims_officer_fhir := object.union(claims_officer, {"scopes": ["user/*.rs", "hdw/*.read"]})
+
+data_steward := {
+	"id": "u-steward",
+	"roles": ["data_steward"],
+	"scopes": ["user/*.rs"],
+	"facility_ids": [],
+	"clearance": "V",
+	"sensitivity": [],
+	"org_id": null,
+}
+
+test_clinician_may_look_up_by_national_id if {
+	d := decide(lookup(clinician, "TREAT", "national-id"))
+	d.allow == true
+}
+
+test_claims_officer_may_look_up_by_sha_and_insurer_numbers if {
+	decide(lookup(claims_officer_fhir, "HPAYMT", "sha")).allow == true
+	decide(lookup(claims_officer_fhir, "HPAYMT", "insurer/ORG-PAYA")).allow == true
+}
+
+test_claims_officer_may_not_look_up_by_national_id if {
+	d := decide(lookup(claims_officer_fhir, "HPAYMT", "national-id"))
+	denied(d)
+	"identifier lookup by national-id not permitted for the subject's roles" in d.reasons
+}
+
+test_data_scientist_may_not_look_up if {
+	d := decide(lookup(data_scientist_fhir, "HRESCH", "national-id"))
+	denied(d)
+	"identifier lookup not permitted: none of the subject's roles may look people up" in d.reasons
+}
+
+test_lookup_is_for_patients_only if {
+	d := decide(object.union(lookup(clinician, "TREAT", "national-id"), {"resource": object.union(encounter, {"identifier_system": "national-id"})}))
+	denied(d)
+	"identifier lookup is for FHIR Patient only" in d.reasons
+}
+
+test_data_steward_reads_a_record_with_an_alert if {
+	d := decide(req(data_steward, "HOPERAT", object.union(encounter, {"patient": "AFY-0000-0000-000"})))
+	allowed(d, "full")
+	d.alerts == ["steward_access"]
 }

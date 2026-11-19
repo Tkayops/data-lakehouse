@@ -22,7 +22,7 @@ from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import FileResponse, JSONResponse, Response
 
-from . import bulk, fhir
+from . import afya, bulk, fhir
 from .audit import AuditLog
 from .auth import Authenticator, Subject
 from .config import settings
@@ -130,8 +130,8 @@ async def audit(request: Request, ctx: Ctx, outcome: str, *, kind=None, rtype=No
 
 
 async def authorize(request: Request, ctx: Ctx, *, kind: str, rtype: str, domains: list[str], action: str,
-                    patient: str | None = None, labels: dict | None = None) -> dict:
-    resource = {"kind": kind, "type": rtype, "domains": domains}
+                    patient: str | None = None, labels: dict | None = None, extra: dict | None = None) -> dict:
+    resource = {"kind": kind, "type": rtype, "domains": domains, **(extra or {})}
     inp = {"subject": ctx.subject.for_policy(), "action": action, "purpose": ctx.purpose, "resource": resource}
     if patient:
         resource["patient"] = patient
@@ -201,6 +201,11 @@ async def health(request: Request):
 @app.get("/fhir/metadata", tags=["fhir"])
 async def metadata(request: Request):
     return respond(fhir.capability_statement(str(request.base_url) + "fhir"), media_type=FHIR_JSON)
+
+
+# Afya ID: identifier search, the whole record, the timeline, the research view (app/afya.py) ------------
+afya.register(app, context=context, authorize=authorize, audit=audit, respond=respond, Denied=Denied,
+              encode_cursor=encode_cursor, decode_cursor=decode_cursor, next_url=next_url)
 
 
 # FHIR Bulk Data export -----------------------------------------------------------------------------
@@ -389,6 +394,9 @@ async def fhir_search(rtype: str, request: Request):
     if t is None:
         raise ApiError(404, "not-found", f"Resource type {rtype} is not supported.")
     q = request.query_params
+    if "identifier" in q:
+        raise ApiError(400, "invalid", "Search by identifier with POST /fhir/Patient/_search (form field identifier), "
+                                       "so the identifier never appears in a URL or a log.")
     if rtype == "DocumentReference" and "_content" in q:
         return await fhir_notes_search(request, ctx)
     p = {k: q[k] for k in q}

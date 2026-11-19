@@ -36,7 +36,10 @@
         "diagnostics": "care_team",
         "pharmacy": "care_team",
         "operations": "full"
-      }
+      },
+      "lookup": [
+        "*"
+      ]
     },
     "claims_officer": {
       "purposes": [
@@ -50,7 +53,11 @@
         "finance": "full",
         "diagnostics": "coded",
         "pharmacy": "coded"
-      }
+      },
+      "lookup": [
+        "sha",
+        "insurer/*"
+      ]
     },
     "finance_analyst": {
       "purposes": [
@@ -157,6 +164,23 @@
         "HOPERAT"
       ],
       "levels": {}
+    },
+    "data_steward": {
+      "purposes": [
+        "HOPERAT"
+      ],
+      "levels": {
+        "core": "full",
+        "clinical_inpatient": "full",
+        "clinical_outpatient": "full",
+        "diagnostics": "full",
+        "pharmacy": "full",
+        "claims": "full",
+        "finance": "full"
+      },
+      "lookup": [
+        "*"
+      ]
     }
   },
   "mask_tags": {

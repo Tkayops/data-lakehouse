@@ -13,7 +13,8 @@ ADMIN_DSN = os.environ.get("TEST_ADMIN_DSN")      # owner login, used only to fi
 API_DSN = os.environ.get("DB_DSN")                 # the API's own login, subject to row-level security
 SCOPES = {"clinician": "user/*.rs", "claims_officer": "user/*.rs hdw/*.read", "finance_analyst": "hdw/*.read",
           "data_scientist": "hdw/*.read user/*.rs", "partner": "user/*.rs hdw/claims.read hdw/core.read hdw/mart.read",
-          "auditor": "hdw/audit.read", "executive": "hdw/mart.read", "sales_analyst": "hdw/*.read"}
+          "auditor": "hdw/audit.read", "executive": "hdw/mart.read", "sales_analyst": "hdw/*.read",
+          "data_steward": "user/*.rs"}
 
 pytestmark = pytest.mark.skipif(not os.environ.get("DEV_JWT_SECRET"), reason="needs the running stack")
 
@@ -426,3 +427,107 @@ def test_bulk_export_cancel_deletes_it():
     status_url = r.headers["Content-Location"]
     assert export_req("DELETE", status_url, prefer=False, role="data_scientist", sub="dev-ds-cancel").status_code == 202
     assert export_req("GET", status_url, prefer=False, role="data_scientist", sub="dev-ds-cancel").status_code == 404
+
+
+# Afya ID: identifier search, the whole record, the research view -------------------------------------------
+def keyed_sql(query, *args):
+    """As the owner login, with the column key (the API container has it): to read a test patient's identifiers."""
+    import asyncio
+
+    async def run():
+        conn = await asyncpg.connect(ADMIN_DSN, server_settings={"hdw.column_key": os.environ["HDW_COLUMN_KEY"]})
+        try:
+            await conn.execute("SET ROLE hdw_owner")
+            return await conn.fetch(query, *args)
+        finally:
+            await conn.close()
+    return asyncio.run(run())
+
+
+def afya_patient(cover="ORG-GOV"):
+    """A patient at F001 with cover from this payer (ORG-GOV: an SHA number): their Afya ID and identifiers, read
+    inside the warehouse."""
+    rows = keyed_sql("""
+        SELECT pi.patient_id AS afya, p.patient_no AS mrn,
+               governance.reveal(governance.sealed_to_protected(p.national_id)) AS nid,
+               c.payer_code AS payer, governance.reveal(governance.sealed_to_protected(c.member_no)) AS member
+          FROM staging.ehr_patients p JOIN core.patient_identifier pi ON pi.source_patient_id = p.patient_no
+          JOIN core.patient cp ON cp.patient_id = pi.patient_id
+          JOIN staging.billing_coverages c ON c.patient_no = p.patient_no AND (c.payer_code = 'ORG-GOV') = ($1 = 'ORG-GOV')
+         WHERE p.home_facility = 'F001' AND cp.confidentiality = 'N' AND cardinality(cp.sensitivity) = 0
+           AND NOT EXISTS (SELECT 1 FROM governance.consent g WHERE g.patient_id = pi.patient_id AND g.provision_type = 'deny')
+         ORDER BY p.patient_no LIMIT 1""", cover)
+    assert rows, "no suitable test patient"
+    return dict(rows[0])
+
+
+def lookup(identifier, purpose, **who):
+    headers = {"Authorization": f"Bearer {token(**who)}", "X-Purpose-Of-Use": purpose,
+               "Content-Type": "application/x-www-form-urlencoded"}
+    from urllib.parse import urlencode
+    return httpx.post(API + "/fhir/Patient/_search", headers=headers, content=urlencode({"identifier": identifier}), timeout=30)
+
+
+def test_every_identifier_finds_the_same_afya_id():
+    p, q = afya_patient(), afya_patient("other")
+    assert lookup(f"insurer/{q['payer']}|{q['member']}", "TREAT", **CLIN).json()["entry"][0]["resource"]["id"] == q["afya"]
+    for ident in (f"national-id|{p['nid']}", f"ehr-mrn|{p['mrn']}", f"sha|{p['member']}",
+                  f"https://afya.health/id/national-id|{p['nid']}", f"afya|{p['afya']}"):
+        r = lookup(ident, "TREAT", **CLIN)
+        assert r.status_code == 200, (ident.split("|")[0], r.status_code)
+        assert [e["resource"]["id"] for e in r.json()["entry"]] == [p["afya"]], ident.split("|")[0]
+    patient = r.json()["entry"][0]["resource"]
+    assert {"system": "https://afya.health/id/afya", "value": p["afya"]} in patient["identifier"]
+    # Spacing and dashes do not matter.
+    spaced = " ".join(p["nid"][i:i + 3] for i in range(0, len(p["nid"]), 3))
+    assert lookup(f"national-id|{spaced}", "TREAT", **CLIN).json()["total"] == 1
+
+
+def test_unknown_and_hidden_people_look_the_same():
+    p = afya_patient()
+    unknown = lookup("national-id|00000000000", "TREAT", **CLIN)
+    hidden = lookup(f"national-id|{p['nid']}", "TREAT", role="clinician", facility_ids=["F999"], clearance="R")
+    assert unknown.status_code == hidden.status_code == 200
+    assert unknown.json()["total"] == hidden.json()["total"] == 0
+
+
+def test_lookup_refusals():
+    p = afya_patient()
+    assert lookup(f"national-id|{p['nid']}", "HPAYMT", role="claims_officer").status_code == 403
+    assert lookup(f"sha|{p['member']}", "HPAYMT", role="claims_officer").json()["total"] == 1
+    assert lookup(f"national-id|{p['nid']}", "HRESCH", role="data_scientist").status_code == 403
+    assert lookup("nonsense|1", "TREAT", **CLIN).status_code == 400
+    assert get(f"/fhir/Patient?identifier=national-id|{p['nid']}", purpose="TREAT", **CLIN).status_code == 400
+
+
+def everything(afya, purpose, view=None, **who):
+    headers = {"Authorization": f"Bearer {token(**who)}", "X-Purpose-Of-Use": purpose}
+    if view:
+        headers["X-View"] = view
+    return httpx.get(f"{API}/fhir/Patient/{afya}/$everything", headers=headers, timeout=60)
+
+
+def test_everything_returns_the_whole_record():
+    p = afya_patient()
+    r = everything(p["afya"], "TREAT", **CLIN)
+    assert r.status_code == 200
+    kinds = {e["resource"]["resourceType"] for e in r.json()["entry"]}
+    assert {"Patient", "Encounter"} <= kinds
+    refs = {e["resource"].get("subject", e["resource"].get("patient", e["resource"].get("beneficiary", {}))).get("reference")
+            for e in r.json()["entry"] if e["resource"]["resourceType"] != "Patient"}
+    assert refs <= {f"Patient/{p['afya']}", None}
+
+
+def test_research_view_is_for_stewards_and_matches_research():
+    p = afya_patient()
+    steward = dict(role="data_steward", clearance="V")
+    own = everything(p["afya"], "HOPERAT", **steward).json()["entry"]
+    research = everything(p["afya"], "HOPERAT", view="research", **steward).json()["entry"]
+    me = next(e["resource"] for e in own if e["resource"]["resourceType"] == "Patient")
+    them = next(e["resource"] for e in research if e["resource"]["resourceType"] == "Patient")
+    assert "name" in me and "name" not in them and them["id"].startswith("R") and len(them.get("birthDate", "")) == 4
+    assert everything(p["afya"], "TREAT", view="research", **CLIN).status_code == 403
+    t = httpx.get(f"{API}/api/v1/afya/{p['afya']}/timeline", timeout=60,
+                  headers={"Authorization": f"Bearer {token(**CLIN)}", "X-Purpose-Of-Use": "TREAT"}).json()
+    dates = [e["date"] for e in t["events"] if e["date"]]
+    assert t["count"] > 0 and dates == sorted(dates, reverse=True)

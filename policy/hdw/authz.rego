@@ -66,10 +66,10 @@ _known_domains := {d | some d in data.hdw.domains}
 
 _kinds := {"fhir", "dataset", "aggregate", "audit"}
 
-_actions := {"read", "search", "export"}
+_actions := {"read", "search", "export", "lookup"}
 
 # SMART v2 permission letter each action needs. A bulk export ($export) is a search of every record of a type.
-_perm_letter := {"read": "r", "search": "s", "export": "s"}
+_perm_letter := {"read": "r", "search": "s", "export": "s", "lookup": "s"}
 
 # ---------------------------------------------------------------------------
 # Type-safe helpers
@@ -190,7 +190,7 @@ _invalid contains "purpose missing: the request must declare a purpose of use (e
 
 _invalid contains msg if {
 	not _action
-	msg := sprintf("invalid action: expected read, search or export, got %v", [_raw_action])
+	msg := sprintf("invalid action: expected read, search, export or lookup, got %v", [_raw_action])
 }
 
 _invalid contains msg if {
@@ -348,6 +348,50 @@ _denials contains "bulk export is not available under break-glass (ETREAT)" if {
 _may_export if {
 	some r in _roles
 	object.get(object.get(data.hdw.roles, r, {}), "export", false) == true
+}
+
+# Identifier lookup (the Afya ID register, migration 029): finding a person by national ID, hospital number, SHA
+# number or insurer's member number. Only roles with a "lookup" list in data.json, only by the identifier systems on
+# it ("*" all, "insurer/*" any insurer), and only for FHIR Patient. resource.identifier_system names the system.
+_lookup_systems := {s |
+	some r in _roles
+	some s in object.get(object.get(data.hdw.roles, r, {}), "lookup", [])
+}
+
+_ident_system := object.get(_resource, "identifier_system", "")
+
+_lookup_system_ok if "*" in _lookup_systems
+
+_lookup_system_ok if _ident_system in _lookup_systems
+
+_lookup_system_ok if {
+	startswith(_ident_system, "insurer/")
+	"insurer/*" in _lookup_systems
+}
+
+_denials contains "identifier lookup not permitted: none of the subject's roles may look people up" if {
+	_valid
+	_action == "lookup"
+	count(_lookup_systems) == 0
+}
+
+_denials contains msg if {
+	_valid
+	_action == "lookup"
+	count(_lookup_systems) > 0
+	not _lookup_system_ok
+	msg := sprintf("identifier lookup by %v not permitted for the subject's roles", [_ident_system])
+}
+
+_denials contains "identifier lookup is for FHIR Patient only" if {
+	_valid
+	_action == "lookup"
+	not _lookup_is_patient
+}
+
+_lookup_is_patient if {
+	_kind == "fhir"
+	_fhir_type == "Patient"
 }
 
 # Scopes.
@@ -603,6 +647,10 @@ _mask_tags := object.get(data.hdw.mask_tags, _output_level, [])
 
 _alerts := ["break_glass"] if {
 	_break_glass
+} else := ["steward_access"] if {
+	# A data steward opening a person's record (the records viewer): every one is reviewed, as break-glass is.
+	"data_steward" in _roles
+	_resource.patient
 } else := []
 
 _break_glass_flag if {

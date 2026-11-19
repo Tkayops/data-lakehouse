@@ -43,7 +43,8 @@ services:
                -c 'archive_command=barman-cloud-wal-archive --endpoint-url http://objectstore:8333 --gzip s3://hdw-backups/warehouse warehouse %p'
                -c logging_collector=on -c log_destination=stderr,jsonlog -c log_directory=/var/log/postgresql/hdw
                -c log_filename=postgresql-%a.log -c log_rotation_age=1d -c log_rotation_size=0 -c log_truncate_on_rotation=on
-               -c log_file_mode=0644
+               -c log_file_mode=0644 -c log_parameter_max_length=0 -c log_parameter_max_length_on_error=0
+    # Statement parameters are never logged (an identifier looked up must not land in the log).
     # The server log (with the pgAudit lines) goes to files, a week of them: postgresql-<day>.log to read
     # (scripts/warehouse-log.sh) and postgresql-<day>.json, which Fluent Bit ships to OpenSearch (profile audit-search).
     ports: ["127.0.0.1:5433:5432"]

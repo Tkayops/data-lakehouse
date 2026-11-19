@@ -10,6 +10,7 @@ CONF = "http://terminology.hl7.org/CodeSystem/v3-Confidentiality"
 ACTCODE = "http://terminology.hl7.org/CodeSystem/v3-ActCode"
 ICD10 = "http://hl7.org/fhir/sid/icd-10"
 LOINC = "http://loinc.org"
+AFYA_ID_SYSTEM = "https://afya.health/id/afya"   # the Afya ID (migration 029): patient_id holds it
 ATC = "http://www.whocc.no/atc"
 UCUM = "http://unitsofmeasure.org"
 SNOMED = "http://snomed.info/sct"
@@ -57,7 +58,7 @@ def _clean(d: dict) -> dict:
 def map_patient(r, mask):
     deid = "patient_id" in mask
     ids = ([{"system": "urn:hdw:research-id", "value": r["research_id"]}] if deid
-           else [{"system": "urn:hdw:enterprise-patient-id", "value": r["patient_id"]}])
+           else [{"system": AFYA_ID_SYSTEM, "value": r["patient_id"]}])
     if r.get("national_id_text") and "national_id" not in mask:
         ids.append({"system": "urn:hdw:national-id", "value": r["national_id_text"]})
     telecom = []
