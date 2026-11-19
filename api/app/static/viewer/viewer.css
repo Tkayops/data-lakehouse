@@ -33,3 +33,16 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .events .kind { color: var(--quiet); font-size: 12px; }
 .events li.withheld { color: var(--gone); }
 .events li.withheld .summary::after { content: " (not shown to research)"; font-size: 12px; }
+nav { display: flex; gap: 8px; margin-bottom: 12px; }
+.tab { border-width: 1px; background: transparent; font-weight: 400; }
+.tab.on { border-width: 2px; background: var(--tint); font-weight: 600; }
+.hint { color: var(--quiet); font-size: 13px; }
+label.inline { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; margin-left: 4px; }
+.item { border: 1px solid var(--rule); border-radius: 8px; padding: 14px; margin-bottom: 14px; }
+.item h3 { font-size: 14px; margin: 0 0 10px; color: var(--quiet); font-weight: 400; }
+.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.card { border: 1px solid var(--rule); border-radius: 8px; padding: 10px 12px; }
+.card.provisional { border-color: var(--accent); }
+.card dl { grid-template-columns: 110px 1fr; border: 0; margin: 0 0 8px; padding: 0; }
+.card button { font-size: 13px; padding: 5px 10px; }
+.card .different { border-color: var(--rule); background: transparent; font-weight: 400; }

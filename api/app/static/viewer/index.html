@@ -13,6 +13,11 @@
       <span id="who"></span> <button id="signout" type="button">Sign out</button></p>
   </header>
 
+  <nav>
+    <button type="button" id="tab-find" class="tab on">Look up a person</button>
+    <button type="button" id="tab-review" class="tab">Review queue <span id="review-count"></span></button>
+  </nav>
+
   <form id="find" autocomplete="off">
     <label>Find by
       <select id="system">
@@ -36,6 +41,15 @@
   </form>
 
   <p id="status" role="status"></p>
+
+  <section id="review" hidden aria-labelledby="review-h">
+    <h2 id="review-h">Records the matching was unsure of</h2>
+    <p class="hint">Each record below was given a provisional Afya ID because it looks like someone already registered.
+      Decide whether it is the same person (the records merge at the next build) or a different one. Your reason is
+      recorded with the decision. <label class="inline">Reason <input id="review-reason" maxlength="200"
+      placeholder="e.g. checked with the registration desk"></label></p>
+    <div id="review-items"></div>
+  </section>
 
   <main id="views" hidden>
     <section aria-labelledby="own-h">

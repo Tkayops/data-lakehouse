@@ -7,6 +7,7 @@
 
 Registered on the app by main.py (register()), which passes in its shared request handling.
 """
+import json
 import pathlib
 import re
 from dataclasses import replace
@@ -228,6 +229,70 @@ def register(app, *, context, authorize, audit, respond, Denied, encode_cursor, 
                     + ([f"refused: {', '.join(refused)}"] if refused else []))
         return respond({"afya_id": afya_id if view != "research" else None, "view": view or "own", "patient": person,
                         "count": len(events), "truncated": nxt is not None, "refused": refused, "events": events})
+
+    # The review queue: records the matching was unsure of (mpi.review_item), for data stewards to decide.
+    def cands(value) -> list[dict]:
+        """mpi.review_item.candidates is jsonb, which the pool returns as text."""
+        return json.loads(value) if isinstance(value, str) else (value or [])
+
+    def steward_only(ctx):
+        if "data_steward" not in (ctx.subject.roles if ctx.subject else []):
+            raise Denied(["the review queue is for data stewards only"])
+
+    @app.get("/api/v1/afya/review", tags=["afya"])
+    async def review_queue(request: Request):
+        """Open review items: the provisional person and each candidate, as identified FHIR Patients, with the score
+        and how many visits each has, so a steward can decide whether they are one person."""
+        ctx = await context(request)
+        steward_only(ctx)
+        decision = await authorize(request, ctx, kind="fhir", rtype="Patient", domains=["core"], action="search")
+        mask = set(decision.get("mask_tags") or [])
+        db = request.app.state.db
+        async with db.pool.acquire() as conn:
+            items = await conn.fetch("SELECT id, created_at, reason, afya_id, candidates FROM mpi.review_item "
+                                     "WHERE status = 'open' ORDER BY created_at LIMIT 50")
+        items = [{**dict(i), "candidates": cands(i["candidates"])} for i in items]
+        ids = sorted({i["afya_id"] for i in items} | {c["afya_id"] for i in items for c in i["candidates"]})
+        people = {}
+        if ids:
+            t = fhir.FHIR_TYPES["Patient"]
+            async with db.governed(decision.get("row_filter"), ctx.subject) as conn:
+                rows = await conn.fetch(f"SELECT t.*, (SELECT count(*) FROM core.encounter e WHERE e.patient_id = t.id) AS visits "
+                                        f"FROM {t.sql({})} t WHERE t.id = ANY($1::text[])", ids)
+            people = {r["id"]: {**fhir.map_patient(dict(r), mask), "visits": r["visits"]} for r in rows}
+        out = [{"id": i["id"], "created_at": i["created_at"], "reason": i["reason"], "provisional": people.get(i["afya_id"]),
+                "candidates": [{"afya_id": c["afya_id"], "score": c["score"], "patient": people.get(c["afya_id"])}
+                               for c in i["candidates"]]} for i in items]
+        await audit(request, ctx, "success", kind="fhir", rtype="Afya/review-queue", count=len(out),
+                    reasons=[f"open review items listed: {len(out)}"])
+        return respond({"count": len(out), "items": out})
+
+    @app.post("/api/v1/afya/review/{item}", tags=["afya"])
+    async def review_decide(item: int, request: Request):
+        """A steward's decision: {"decision": "same", "afya_id": "<candidate>"} merges the provisional Afya ID into the
+        candidate (its records follow at the next build); {"decision": "different"} keeps it separate."""
+        ctx = await context(request)
+        steward_only(ctx)
+        why = reason(request, ctx)
+        body = await request.json()
+        same = body.get("decision") == "same"
+        if body.get("decision") not in ("same", "different") or (same and not body.get("afya_id")):
+            raise ApiError(400, "invalid", 'Send {"decision": "same", "afya_id": "<candidate>"} or {"decision": "different"}.')
+        db = request.app.state.db
+        async with db.pool.acquire() as conn:
+            row = await conn.fetchrow("SELECT afya_id, candidates FROM mpi.review_item WHERE id = $1 AND status = 'open'", item)
+            if row is None:
+                raise ApiError(404, "not-found", "No open review item with that number.")
+            if same and body["afya_id"] not in {c["afya_id"] for c in cands(row["candidates"])}:
+                raise ApiError(400, "invalid", "That Afya ID is not one of this item's candidates.")
+            for person in [row["afya_id"]] + ([body["afya_id"]] if same else []):
+                await authorize(request, ctx, kind="fhir", rtype="Patient", domains=["core"], action="read", patient=person)
+            who = f"{ctx.subject.username or ctx.subject.id}: {why}"[:200]
+            await conn.execute("SELECT mpi.decide($1, $2, $3)", item, body["afya_id"] if same else None, who)
+        await audit(request, ctx, "success", kind="fhir", rtype="Afya/review-decision", patient=row["afya_id"],
+                    reasons=[f"review item {item}: {'same person as ' + body['afya_id'] if same else 'a different person'}",
+                             f"reason: {why}"])
+        return respond({"item": item, "decision": body["decision"], "afya_id": body.get("afya_id") if same else row["afya_id"]})
 
     # The records viewer (a page for data stewards): served by the API so it needs no other origin. Scripts come only
     # from here (keycloak-js is vendored), and the page cannot be framed.

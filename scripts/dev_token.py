@@ -13,7 +13,7 @@ DEFAULT_SCOPES = {
     "clinician": "user/*.rs", "claims_officer": "user/*.rs hdw/*.read", "finance_analyst": "hdw/*.read",
     "sales_analyst": "hdw/*.read", "procurement_officer": "hdw/*.read", "executive": "hdw/mart.read",
     "data_scientist": "hdw/*.read user/*.rs", "partner": "user/*.rs hdw/claims.read hdw/core.read",
-    "auditor": "hdw/audit.read", "data_engineer": "hdw/*.read",
+    "auditor": "hdw/audit.read", "data_engineer": "hdw/*.read", "data_steward": "user/*.rs",
 }
 
 
