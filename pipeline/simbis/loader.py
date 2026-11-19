@@ -16,6 +16,7 @@ Connections come from the environment (compose/simbis.yml). The MariaDB login sh
 """
 import argparse
 import datetime as dt
+import decimal
 import os
 import sys
 
@@ -53,6 +54,17 @@ def as_ts(*values):
         if isinstance(v, dt.datetime):
             return v
     return None
+
+
+def as_num(value):
+    """A number for a numeric staging column, or None. MySQL DECIMAL comes back from PyMySQL as a Decimal."""
+    if isinstance(value, (int, float, decimal.Decimal)):
+        return value
+    s = nz(value)
+    try:
+        return decimal.Decimal(s) if s is not None else None
+    except (decimal.InvalidOperation, TypeError):
+        return None
 
 
 def time_offset(value):
@@ -116,6 +128,48 @@ def map_visit(r):
     )
 
 
+def map_location(r):
+    code = nz(r["locationcode"])
+    if not code:
+        return None
+    beds = r["operational_beds"]
+    try:
+        beds = int(beds) if nz(beds) is not None else None
+    except (TypeError, ValueError):
+        beds = None
+    return (code, nz(r["locationname"]), beds, nz(r["status"]), as_ts(r["timestamp"]) or dt.datetime.now(dt.timezone.utc))
+
+
+def map_doctor(r):
+    code = nz(r["doctorcode"])
+    if not code:
+        return None
+    return (code, nz(r["doctorname"]), nz(r["specialty"]), nz(r["department"]), nz(r["locationcode"]),
+            nz(r["status"]), as_ts(r["dateposted"]) or dt.datetime.now(dt.timezone.utc))
+
+
+def map_payer(kind):
+    def m(r):
+        name = nz(r["name"])
+        if not name:
+            return None
+        return (f"{kind}:{name}", kind, name, as_ts(r["recorddate"]) or dt.datetime.now(dt.timezone.utc))
+    return m
+
+
+def map_product(product_type):
+    def m(r):
+        code = nz(r["itemcode"])
+        if not code:
+            return None
+        price = r["rateperunit"]
+        return (f"{product_type}:{code}", product_type, code, nz(r["itemname"]), nz(r["categoryname"]),
+                nz(r["unit"]), as_num(price),
+                nz(r.get("genericname")), nz(r.get("manufacturername")), nz(r.get("formula")),
+                as_ts(r["updatetime"]) or dt.datetime.now(dt.timezone.utc))
+    return m
+
+
 # Each table: the columns to read from MariaDB, the staging target + its key, the row mapper, and a column whose
 # value marks a changed row (for --since). Loaded in this order so a later table's patients already have Afya IDs.
 JOBS = {
@@ -145,6 +199,52 @@ JOBS = {
                     "status", "note", "referral_source", "age", "gender", "location_code", "updated_at"],
         "map": map_visit,
         "noun": "visits",
+    },
+    "facilities": {
+        "select": "SELECT locationcode, locationname, operational_beds, status, `timestamp` FROM master_location",
+        "since_col": "`timestamp`", "target": "staging.simbis_master_location", "key": "locationcode",
+        "columns": ["locationcode", "locationname", "operational_beds", "status", "updated_at"],
+        "map": map_location, "noun": "facilities",
+    },
+    "providers": {
+        "select": "SELECT doctorcode, doctorname, specialty, department, locationcode, status, dateposted FROM master_doctor",
+        "since_col": "dateposted", "target": "staging.simbis_master_doctor", "key": "doctorcode",
+        "columns": ["doctorcode", "doctorname", "specialty", "department", "locationcode", "status", "updated_at"],
+        "map": map_doctor, "noun": "providers",
+    },
+    "payers_insurer": {
+        "select": "SELECT insurancecompany AS name, recorddate FROM master_insurancecompany",
+        "since_col": "recorddate", "target": "staging.simbis_payer", "key": "payer_key",
+        "columns": ["payer_key", "kind", "name", "updated_at"],
+        "map": map_payer("insurer"), "noun": "insurers",
+    },
+    "payers_tpa": {
+        "select": "SELECT tpacompany AS name, recorddate FROM master_tpacompany",
+        "since_col": "recorddate", "target": "staging.simbis_payer", "key": "payer_key",
+        "columns": ["payer_key", "kind", "name", "updated_at"],
+        "map": map_payer("tpa"), "noun": "TPAs",
+    },
+    "products_service": {
+        "select": "SELECT itemcode, itemname, categoryname, unitname_abbreviation AS unit, rateperunit, updatetime FROM master_services",
+        "since_col": "updatetime", "target": "staging.simbis_product", "key": "product_key",
+        "columns": ["product_key", "product_type", "itemcode", "itemname", "category", "unit", "list_price",
+                    "generic_name", "manufacturer", "formula", "updated_at"],
+        "map": map_product("service"), "noun": "services",
+    },
+    "products_drug": {
+        "select": """SELECT itemcode, itemname, categoryname, unitname_abbreviation AS unit, rateperunit,
+                       genericname, manufacturername, formula, updatetime FROM master_medicine""",
+        "since_col": "updatetime", "target": "staging.simbis_product", "key": "product_key",
+        "columns": ["product_key", "product_type", "itemcode", "itemname", "category", "unit", "list_price",
+                    "generic_name", "manufacturer", "formula", "updated_at"],
+        "map": map_product("drug"), "noun": "drugs",
+    },
+    "products_item": {
+        "select": "SELECT itemcode, itemname, categoryname, unitname_abbreviation AS unit, rateperunit, updatetime FROM master_item",
+        "since_col": "updatetime", "target": "staging.simbis_product", "key": "product_key",
+        "columns": ["product_key", "product_type", "itemcode", "itemname", "category", "unit", "list_price",
+                    "generic_name", "manufacturer", "formula", "updated_at"],
+        "map": map_product("item"), "noun": "items",
     },
 }
 
