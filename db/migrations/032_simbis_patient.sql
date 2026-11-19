@@ -13,6 +13,18 @@
 
 SET ROLE hdw_owner;
 
+-- The feed views below union the demo EHR's change-capture staging tables, which are created at runtime by the
+-- JDBC sink (not by a migration) and so may not exist on a fresh deploy. Ensure empty stubs so the views compile;
+-- change capture uses and evolves them if the demo pipeline runs, and they stay empty for a SIMBIS-only install.
+CREATE TABLE IF NOT EXISTS staging.ehr_patients (
+  patient_no text PRIMARY KEY, first_name text, last_name text, national_id text, dob date, gender text,
+  phone text, email text, address text, town text, home_facility text, confidentiality text, sensitivity text,
+  updated_at timestamptz);
+CREATE TABLE IF NOT EXISTS staging.billing_coverages (
+  coverage_no text PRIMARY KEY, patient_no text, payer_code text, plan text, member_no text,
+  start_date date, end_date date, status text, updated_at timestamptz);
+GRANT SELECT, INSERT, UPDATE ON staging.ehr_patients, staging.billing_coverages TO hdw_loader;
+
 -- The hospital number namespace for SIMBIS (distinct from the demo EHR's 'ehr-mrn'; the hash includes the system, so
 -- the same code string in both systems is two different identifiers).
 INSERT INTO mpi.system (code, uri, label, strong, scope) VALUES

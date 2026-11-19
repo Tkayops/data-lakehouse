@@ -9,6 +9,11 @@ BEGIN
       EXECUTE format('CREATE ROLE %I NOLOGIN', r);
     END IF;
   END LOOP;
+  -- dbt logs in as hdw_dbt and switches to hdw_owner. Created here (not only in migrate.sh) so later migrations that
+  -- configure it (021 pgAudit) work on a first-ever run; migrate.sh then gives it LOGIN and its password.
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'hdw_dbt') THEN
+    CREATE ROLE hdw_dbt NOLOGIN IN ROLE hdw_owner;
+  END IF;
 END $$;
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
