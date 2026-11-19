@@ -14,3 +14,9 @@ select 'simbis:' || sv.visitcode, 'AMB', pi.patient_id, sv.facility_id, sv.start
        sv.confidentiality::char(1), {{ tag_array('sv.sensitivity') }}
 from {{ source('simbis', 'visits') }} sv
 join {{ ref('core__patient_identifier') }} pi on pi.source_system = 'simbis' and pi.source_patient_id = sv.patientcode
+union all
+-- SIMBIS inpatient encounters (migration 035).
+select ad.encounter_id, 'IMP', pi.patient_id, ad.facility_id, ad.admitted_at,
+       ad.confidentiality::char(1), {{ tag_array('ad.sensitivity') }}
+from {{ source('simbis', 'admissions') }} ad
+join {{ ref('core__patient_identifier') }} pi on pi.source_system = 'simbis' and pi.source_patient_id = ad.patientcode

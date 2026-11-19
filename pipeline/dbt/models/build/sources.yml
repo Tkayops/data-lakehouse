@@ -77,6 +77,22 @@ sources:
       - {name: providers, identifier: simbis_providers}
       - {name: organizations, identifier: simbis_organizations}
       - {name: products, identifier: simbis_products}
+      - {name: admissions, identifier: simbis_admissions}
+      - {name: discharge_summaries, identifier: simbis_discharge_summaries}
+      - {name: visit_diagnoses, identifier: simbis_visit_diagnoses}
+      - {name: admission_diagnoses, identifier: simbis_admission_diagnoses}
+      - {name: observations, identifier: simbis_observations}
+      - {name: test_definitions, identifier: simbis_test_definitions}
+      - {name: lab_orders, identifier: simbis_lab_orders}
+      - {name: lab_results, identifier: simbis_lab_results}
+      - {name: radiology_orders, identifier: simbis_radiology_orders}
+      - {name: diagnostic_reports, identifier: simbis_diagnostic_reports}
+      - {name: medications, identifier: simbis_medications}
+      - {name: medication_requests, identifier: simbis_medication_requests}
+      - {name: invoices, identifier: simbis_invoices}
+      - {name: coverages, identifier: simbis_coverages}
+      - {name: claims, identifier: simbis_claims}
+      - {name: assets, identifier: simbis_assets}
   # The Afya ID register (migration 029), brought up to date by mpi.sync() before every build (on-run-start).
   - name: mpi
     schema: mpi

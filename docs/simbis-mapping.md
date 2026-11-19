@@ -45,18 +45,18 @@ These unlock multiple domains; build them before (or with) the domains that need
 | `core.provider` | `master_doctor`, `doctor_mapping`, `details_employeepayroll` | provider map; drop payroll/PII not needed | F |
 | `core.organization` | `master_insurancecompany`, `master_tpacompany`, `master_company` | payer crosswalk → `ORG-*` | F |
 | `core.product` | `master_item`, `master_itempharmacy`, `master_services`, `master_medicine` | type split (drug/lab/service); link to crosswalks | F |
-| `clinical_inpatient.admission`, `.discharge_summary` | `master_ipvisitentry`, `master_patientadmission`, `consultation_ipadmission`, `ip_bedallocation`, `ip_bedtransfer`, `dischargesummary` | bed/ward map; admit/discharge times; `IMP` encounters | 3 |
-| `clinical_*.diagnosis` | `consultation_icd`, `discharge_icd`, `master_icd` | ICD-10 already coded; sensitivity from ICD (crosswalk) | 4 |
-| `diagnostics.lab_result`, `.service_request`, `.test_definition` | `resultentry_lab`, `ipresultentry_lab`, `lab_tests`, `master_categorylab` | **LOINC crosswalk**; parse `resultvalue` (value/unit/interpretation); sensitivity from test name | 5 |
-| `diagnostics.diagnostic_report` (imaging) | `resultentry_radiology`, `ipresultentry_radiology` | report text/template; local → LOINC/RadLex | 5 |
-| `clinical_*.observation` (vitals) | `ip_vitalio`, `dc_vitalio`, `master_iptriage` | one Observation per vital; fixed LOINC per vital | 6 |
-| `pharmacy.medication`, `.medication_ingredient` | `master_medicine`, `master_medicinetype`, `master_manufacturerpharmacy`, `master_itempharmacy` | **drug crosswalk**; ingredients | 7 |
-| `pharmacy.medication_request`, `.medication_dispense` | `ipmedicine_prescription`, dispenses, `billing_pharmacy` | link to medication + encounter; dose/frequency parse | 7 |
-| `finance.charge_item`, `.invoice`, `.payment` | `billing_lab`, `billing_radiology`, `billing_ip*`, `billing_pharmacy`, `adhoc_creditnote` | one charge model across services; credit notes as negatives | 8 |
-| `finance.gl_entry`, `.budget` | `finance_ledger_mapping`, `budgetentry`, `budget_data`, `accumulateddepreciation` | account map; period normalise | 8 |
-| `claims.coverage`, `.claim`, `.claim_line`, `.preauthorization` | `member_insurance`, `ip_nhifprocessing`, `lab_sha_ffs`, `master_insurancecompany`, visit-level `savannah_authid`/`eclaim_id` | **payer crosswalk**; SHA vs private; preauth from auth fields | 9 |
-| `operations.asset` | `assets_register`, `asset_information`, `assets_depreciation`, `master_assetcategory` | asset register; depreciation | 10 |
-| `procurement.*` | `master_itemtosupplier`, `master_itemmapsupplier`, PO/supplier tables | supplier map | 10 |
+| `clinical_inpatient.admission`, `.discharge_summary` | `master_ipvisitentry`, `master_patientadmission`, `consultation_ipadmission`, `ip_bedallocation`, `ip_bedtransfer`, `dischargesummary` | bed/ward map; admit/discharge times; `IMP` encounters | 3 ✅ |
+| `clinical_*.diagnosis` | `consultation_icd`, `discharge_icd`, `master_icd` | ICD-10 already coded; sensitivity from ICD (crosswalk) | 4 ✅ |
+| `diagnostics.lab_result`, `.service_request`, `.test_definition` | `resultentry_lab`, `ipresultentry_lab`, `lab_tests`, `master_categorylab` | **LOINC crosswalk**; parse `resultvalue` (value/unit/interpretation); sensitivity from test name | 5 ✅ |
+| `diagnostics.diagnostic_report` (imaging) | `resultentry_radiology`, `ipresultentry_radiology` | report text/template; local → LOINC/RadLex | 5 ✅ |
+| `clinical_*.observation` (vitals) | `ip_vitalio`, `dc_vitalio`, `master_iptriage` | one Observation per vital; fixed LOINC per vital | 6 ✅ |
+| `pharmacy.medication`, `.medication_ingredient` | `master_medicine`, `master_medicinetype`, `master_manufacturerpharmacy`, `master_itempharmacy` | **drug crosswalk**; ingredients | 7 ✅ |
+| `pharmacy.medication_request`, `.medication_dispense` | `ipmedicine_prescription`, dispenses, `billing_pharmacy` | link to medication + encounter; dose/frequency parse | 7 ✅ |
+| `finance.charge_item`, `.invoice`, `.payment` | `billing_lab`, `billing_radiology`, `billing_ip*`, `billing_pharmacy`, `adhoc_creditnote` | one charge model across services; credit notes as negatives | 8 ✅ |
+| `finance.gl_entry`, `.budget` | `finance_ledger_mapping`, `budgetentry`, `budget_data`, `accumulateddepreciation` | account map; period normalise | 8 ✅ |
+| `claims.coverage`, `.claim`, `.claim_line`, `.preauthorization` | `member_insurance`, `ip_nhifprocessing`, `lab_sha_ffs`, `master_insurancecompany`, visit-level `savannah_authid`/`eclaim_id` | **payer crosswalk**; SHA vs private; preauth from auth fields | 9 ✅ |
+| `operations.asset` | `assets_register`, `asset_information`, `assets_depreciation`, `master_assetcategory` | asset register; depreciation | 10 ✅ |
+| `procurement.*` | `master_itemtosupplier`, `master_itemmapsupplier`, PO/supplier tables | supplier map | 10 ✅ |
 
 ## What the dump can't fill
 
@@ -126,5 +126,12 @@ clearance, shown to one with it.
 [scripts/simbis-load.sh](../scripts/simbis-load.sh)): a MariaDB to restore the dump into, and a table-registry loader
 (`patients`, `visits`) that streams, cleans and upserts; the sealing trigger encrypts sensitive columns on write.
 
-**Still open:** the foundation masters and crosswalks (facility, provider, payer, LOINC, drug), slices 3–10, the
-consent decision, and the loader that reads the restored MariaDB on the server.
+**Foundations** (034): facility, provider, organization (payer crosswalk) and product masters, keyed SMB-; LOINC and
+drug crosswalk skeletons. **Slices 3–10** (035–039): inpatient encounters, discharge summaries, OP/IP diagnoses,
+vitals (one LOINC Observation per reading), lab tests/results (value + range parsed, LOINC left-join) and radiology,
+medications and prescriptions, invoices, coverage and NHIF/SHA claims, and the fixed-asset register. The loader now
+has 23 table jobs. All verified with synthetic data (staging layer; cleaned up).
+
+**Still open:** populating the LOINC/drug/payer crosswalk contents; the consent decision; the deferred detail noted in
+each migration (charge-item lines, dispense, procedures, depreciation, preauth/remittance); a full `dbt build` on the
+server with real sample data; and running the loader against the restored MariaDB on the server.
