@@ -7,15 +7,23 @@
 
 Registered on the app by main.py (register()), which passes in its shared request handling.
 """
+import pathlib
 import re
 from dataclasses import replace
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urlsplit
 
 from fastapi import Request
+from fastapi.responses import FileResponse, JSONResponse
 
 from . import fhir
 from .auth import Subject
+from .config import settings
 from .errors import ApiError
+
+STATIC = pathlib.Path(__file__).parent / "static"
+VIEWER_FILES = {"viewer.js": STATIC / "viewer/viewer.js", "viewer.css": STATIC / "viewer/viewer.css",
+                "vendor/keycloak.js": STATIC / "vendor/keycloak-js-26.2.5/keycloak.js",
+                "vendor/deprecations.js": STATIC / "vendor/keycloak-js-26.2.5/deprecations.js"}
 
 FHIR_JSON = "application/fhir+json"
 COMPARTMENT = [n for n, t in fhir.FHIR_TYPES.items() if n != "Patient" and "patient" in t.params]
@@ -67,6 +75,13 @@ def register(app, *, context, authorize, audit, respond, Denied, encode_cursor, 
         if current is None:
             raise ApiError(404, "not-found", "No person with that Afya ID.")
         return current
+
+    def reason(request: Request, ctx) -> str:
+        """Data stewards say why they open a record (X-Access-Reason); it goes into the audit trail."""
+        why = re.sub(r"[^\w .,:/#()-]", "", request.headers.get("x-access-reason", ""))[:200].strip()
+        if "data_steward" in (ctx.subject.roles if ctx.subject else []) and not why:
+            raise ApiError(400, "invalid", "Data stewards give a reason for opening a record (header X-Access-Reason).")
+        return why
 
     async def research_view(request: Request, ctx, afya_id: str):
         """X-View: research. Only a data steward; their own access to the record is checked (and alerted) first,
@@ -175,6 +190,7 @@ def register(app, *, context, authorize, audit, respond, Denied, encode_cursor, 
     async def patient_everything(rid: str, request: Request):
         ctx = await context(request)
         afya_id = await resolve(request, rid)
+        why = reason(request, ctx)
         view = request.headers.get("x-view", "").lower()
         reader = await research_view(request, ctx, afya_id) if view == "research" else ctx
         types, since, limit = parse(request)
@@ -186,7 +202,8 @@ def register(app, *, context, authorize, audit, respond, Denied, encode_cursor, 
         if nxt:
             links.append({"relation": "next", "url": str(request.base_url)[:-1] + next_url(request, encode_cursor(request, list(nxt)), "_page")})
         await audit(request, ctx, "success", kind="fhir", rtype="Patient/$everything", patient=afya_id, count=len(resources),
-                    reasons=[f"view={view or 'own'}"] + ([f"refused: {', '.join(refused)}"] if refused else []))
+                    reasons=[f"view={view or 'own'}"] + ([f"reason: {why}"] if why else [])
+                    + ([f"refused: {', '.join(refused)}"] if refused else []))
         entries = [{"fullUrl": f"{request.base_url}fhir/{rtype}/{res['id']}", "resource": res, "search": {"mode": "match"}}
                    for rtype, res in resources]
         return respond({"resourceType": "Bundle", "type": "searchset", "total": len(entries), "link": links, "entry": entries},
@@ -197,6 +214,7 @@ def register(app, *, context, authorize, audit, respond, Denied, encode_cursor, 
         """The record as one dated list, newest first, built from the same checked reads as $everything."""
         ctx = await context(request)
         afya_id = await resolve(request, rid)
+        why = reason(request, ctx)
         view = request.headers.get("x-view", "").lower()
         reader = await research_view(request, ctx, afya_id) if view == "research" else ctx
         types, since, limit = parse(request)
@@ -206,6 +224,36 @@ def register(app, *, context, authorize, audit, respond, Denied, encode_cursor, 
                           "status": res.get("status")} for rtype, res in resources if rtype != "Patient"),
                         key=lambda e: e["date"] or "", reverse=True)
         await audit(request, ctx, "success", kind="fhir", rtype="Afya/timeline", patient=afya_id, count=len(events),
-                    reasons=[f"view={view or 'own'}"] + ([f"refused: {', '.join(refused)}"] if refused else []))
+                    reasons=[f"view={view or 'own'}"] + ([f"reason: {why}"] if why else [])
+                    + ([f"refused: {', '.join(refused)}"] if refused else []))
         return respond({"afya_id": afya_id if view != "research" else None, "view": view or "own", "patient": person,
                         "count": len(events), "truncated": nxt is not None, "refused": refused, "events": events})
+
+    # The records viewer (a page for data stewards): served by the API so it needs no other origin. Scripts come only
+    # from here (keycloak-js is vendored), and the page cannot be framed.
+    def csp() -> dict:
+        kc = urlsplit(settings().oidc_issuer or "http://localhost:8080/realms/hdw")
+        origin = f"{kc.scheme}://{kc.netloc}"
+        return {"Content-Security-Policy": f"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+                                           f"connect-src 'self' {origin}; frame-src {origin}; frame-ancestors 'none'; "
+                                           f"base-uri 'none'; form-action 'self' {origin}",
+                "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Cache-Control": "no-store"}
+
+    @app.get("/viewer", include_in_schema=False)
+    @app.get("/viewer/", include_in_schema=False)
+    async def viewer_page():
+        return FileResponse(STATIC / "viewer/index.html", media_type="text/html", headers=csp())
+
+    @app.get("/viewer/config.json", include_in_schema=False)
+    async def viewer_config():
+        issuer = settings().oidc_issuer or "http://localhost:8080/realms/hdw"
+        return JSONResponse({"keycloak_url": issuer.rsplit("/realms/", 1)[0], "realm": issuer.rsplit("/realms/", 1)[1],
+                             "client_id": "records-viewer"}, headers=csp())
+
+    @app.get("/viewer/{name:path}", include_in_schema=False)
+    async def viewer_file(name: str):
+        path = VIEWER_FILES.get(name)
+        if path is None:
+            raise ApiError(404, "not-found", "No such file.")
+        kind = "text/javascript" if name.endswith(".js") else "text/css"
+        return FileResponse(path, media_type=kind, headers=csp())

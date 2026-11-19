@@ -331,3 +331,37 @@ tests:
               description: >-
                 Slot hdw_replica holds 1MiB of WAL. It grows until the standby returns or the
                 slot is dropped, and can fill the warehouse's disk.
+
+  # Afya ID alerts: a steward opening a record fires at once; guessing only over 20 misses in 15 minutes.
+  - name: StewardOpenedRecord and LookupGuessing
+    interval: 1m
+    input_series:
+      - series: 'hdw_steward_access_15m{instance="sql-exporter:9399",job="sql-exporter"}'
+        values: '0 0 1 1 0'
+      - series: 'hdw_lookup_not_found_15m_max{instance="sql-exporter:9399",job="sql-exporter"}'
+        values: '5 20 21 30'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: StewardOpenedRecord
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: StewardOpenedRecord
+        exp_alerts:
+          - exp_labels: {severity: warning, component: compliance, instance: "sql-exporter:9399", job: sql-exporter}
+            exp_annotations:
+              summary: A data steward opened a person's record in the records viewer
+              description: >-
+                1 record(s) opened in the last 15 minutes. Compliance reviews each one against the reason
+                the steward gave (in the audit trail).
+      - eval_time: 1m
+        alertname: LookupGuessing
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: LookupGuessing
+        exp_alerts:
+          - exp_labels: {severity: warning, component: compliance, instance: "sql-exporter:9399", job: sql-exporter}
+            exp_annotations:
+              summary: Someone is looking up identifiers that match nobody
+              description: >-
+                One person made 21 lookups that found nobody in 15 minutes: possibly trying national IDs or
+                hospital numbers in turn. Check who in the audit search (lookups, outcome not found).

@@ -89,6 +89,7 @@ HTTPS_REDIRECTS = {  # client -> (redirect path, port on the TLS proxy); see com
     "jupyterhub": ("/hub/oauth_callback", 8889),
     "hdw-portal": ("/*", 9443),
     "mlflow": ("/oauth2/callback", 5443),
+    "records-viewer": ("/viewer/*", 9443),
 }
 
 

@@ -1,0 +1,2 @@
+keycloak-js 26.2.5 (Apache-2.0), lib/keycloak.js and lib/deprecations.js from the npm package, checked against the
+registry sha512 (dist.integrity) on 2026-11-19. Vendored so the records viewer loads no script from another site.

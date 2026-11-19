@@ -176,6 +176,39 @@ groups:
             emergency treatment (ETREAT) overrode a patient's consent denial. Compliance must review
             every use.
 
+      - alert: StewardOpenedRecord
+        expr: hdw_steward_access_15m > 0
+        labels:
+          severity: warning
+          component: compliance
+        annotations:
+          summary: A data steward opened a person's record in the records viewer
+          description: >-
+            {{ $value }} record(s) opened in the last 15 minutes. Compliance reviews each one against the reason
+            the steward gave (in the audit trail).
+
+      - alert: LookupGuessing
+        expr: hdw_lookup_not_found_15m_max > 20
+        labels:
+          severity: warning
+          component: compliance
+        annotations:
+          summary: Someone is looking up identifiers that match nobody
+          description: >-
+            One person made {{ $value }} lookups that found nobody in 15 minutes: possibly trying national IDs or
+            hospital numbers in turn. Check who in the audit search (lookups, outcome not found).
+
+      - alert: LookupVolume
+        expr: hdw_lookups_1h_max > 100
+        labels:
+          severity: warning
+          component: compliance
+        annotations:
+          summary: One person looked up more than 100 people in an hour
+          description: >-
+            {{ $value }} identifier lookups by one person in the last hour. Confirm it is expected work
+            (a registration desk, a claims run) and not a bulk extraction.
+
       - alert: ManyAccessDenials
         expr: hdw_audit_events_15m{outcome="denied"} > 50
         labels:

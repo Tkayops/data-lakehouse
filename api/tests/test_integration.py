@@ -500,8 +500,10 @@ def test_lookup_refusals():
     assert get(f"/fhir/Patient?identifier=national-id|{p['nid']}", purpose="TREAT", **CLIN).status_code == 400
 
 
-def everything(afya, purpose, view=None, **who):
+def everything(afya, purpose, view=None, reason=None, **who):
     headers = {"Authorization": f"Bearer {token(**who)}", "X-Purpose-Of-Use": purpose}
+    if reason:
+        headers["X-Access-Reason"] = reason
     if view:
         headers["X-View"] = view
     return httpx.get(f"{API}/fhir/Patient/{afya}/$everything", headers=headers, timeout=60)
@@ -521,8 +523,9 @@ def test_everything_returns_the_whole_record():
 def test_research_view_is_for_stewards_and_matches_research():
     p = afya_patient()
     steward = dict(role="data_steward", clearance="V")
-    own = everything(p["afya"], "HOPERAT", **steward).json()["entry"]
-    research = everything(p["afya"], "HOPERAT", view="research", **steward).json()["entry"]
+    assert everything(p["afya"], "HOPERAT", **steward).status_code == 400          # a steward must give a reason
+    own = everything(p["afya"], "HOPERAT", reason="test 1", **steward).json()["entry"]
+    research = everything(p["afya"], "HOPERAT", view="research", reason="test 1", **steward).json()["entry"]
     me = next(e["resource"] for e in own if e["resource"]["resourceType"] == "Patient")
     them = next(e["resource"] for e in research if e["resource"]["resourceType"] == "Patient")
     assert "name" in me and "name" not in them and them["id"].startswith("R") and len(them.get("birthDate", "")) == 4

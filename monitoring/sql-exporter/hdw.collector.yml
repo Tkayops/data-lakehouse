@@ -76,3 +76,25 @@ metrics:
       SELECT slot_name AS slot,
              CASE WHEN active THEN 0 ELSE coalesce(pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn), 0) END::float8 AS retained_bytes
         FROM pg_replication_slots
+
+  # Afya ID (migrations 029, 030).
+  - metric_name: hdw_steward_access_15m
+    type: gauge
+    help: Records a data steward opened in the last 15 minutes (records viewer); each is reviewed.
+    values: [opened]
+    query: |
+      SELECT audit.steward_access_count('15 minutes')::float8 AS opened
+
+  - metric_name: hdw_lookup_not_found_15m_max
+    type: gauge
+    help: The most identifier lookups that found nobody, by any one person, in the last 15 minutes.
+    values: [most_not_found]
+    query: |
+      SELECT most_not_found::float8 AS most_not_found FROM audit.lookup_maxima('15 minutes')
+
+  - metric_name: hdw_lookups_1h_max
+    type: gauge
+    help: The most identifier lookups by any one person in the last hour.
+    values: [most_lookups]
+    query: |
+      SELECT most_lookups::float8 AS most_lookups FROM audit.lookup_maxima('1 hour')

@@ -92,6 +92,12 @@
         "description": "Operates the pipeline and platform tooling",
         "composite": false,
         "clientRole": false
+      },
+      {
+        "name": "data_steward",
+        "description": "Data steward: opens a person's record identified and as research sees it (records viewer); every opening is alerted",
+        "composite": false,
+        "clientRole": false
       }
     ]
   },
@@ -815,6 +821,81 @@
       ],
       "optionalClientScopes": [],
       "protocolMappers": []
+    },
+    {
+      "clientId": "records-viewer",
+      "name": "Records viewer (data stewards)",
+      "description": "Public client, PKCE: the records viewer page served by the Data API at /viewer.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "bearerOnly": false,
+      "consentRequired": false,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "frontchannelLogout": true,
+      "fullScopeAllowed": true,
+      "redirectUris": [
+        "http://localhost:8000/viewer/*",
+        "http://localhost:8000/viewer"
+      ],
+      "webOrigins": [
+        "http://localhost:8000"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:8000/viewer*",
+        "oauth2.device.authorization.grant.enabled": "false",
+        "oidc.ciba.grant.enabled": "false",
+        "use.refresh.tokens": "true"
+      },
+      "defaultClientScopes": [
+        "basic",
+        "profile",
+        "email",
+        "roles",
+        "web-origins",
+        "acr",
+        "hdw-api-claims"
+      ],
+      "optionalClientScopes": [
+        "user/*.rs",
+        "user/Patient.rs",
+        "user/Encounter.rs",
+        "user/Condition.rs",
+        "user/Claim.rs",
+        "user/Coverage.rs",
+        "user/Invoice.rs",
+        "user/SupplyRequest.rs",
+        "hdw/*.read",
+        "hdw/staging.read",
+        "hdw/core.read",
+        "hdw/clinical_inpatient.read",
+        "hdw/clinical_outpatient.read",
+        "hdw/finance.read",
+        "hdw/sales.read",
+        "hdw/claims.read",
+        "hdw/procurement.read",
+        "hdw/diagnostics.read",
+        "hdw/pharmacy.read",
+        "hdw/operations.read",
+        "hdw/mart.read",
+        "hdw/governance.read",
+        "hdw/audit.read",
+        "user/ServiceRequest.rs",
+        "user/Observation.rs",
+        "user/DiagnosticReport.rs",
+        "user/DocumentReference.rs",
+        "user/Procedure.rs",
+        "user/Medication.rs",
+        "user/MedicationRequest.rs",
+        "user/MedicationDispense.rs",
+        "user/ChargeItem.rs",
+        "user/Device.rs",
+        "user/Location.rs"
+      ]
     }
   ],
   "users": [
@@ -1068,6 +1149,30 @@
       ],
       "realmRoles": [
         "data_engineer"
+      ],
+      "requiredActions": []
+    },
+    {
+      "username": "dev.data_steward",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Dev",
+      "lastName": "Data Steward",
+      "email": "dev.data_steward@hdw.example",
+      "attributes": {
+        "clearance": [
+          "V"
+        ]
+      },
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${HDW_DEV_PASSWORD_DATA_STEWARD}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "data_steward"
       ],
       "requiredActions": []
     },

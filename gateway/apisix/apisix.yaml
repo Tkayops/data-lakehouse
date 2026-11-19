@@ -139,6 +139,37 @@ routes:
     upstream_id: hdw-api
     plugin_config_id: hdw-public
 
+  # Afya ID lookups (find a person by national ID, hospital number, SHA or insurance number): token required as on
+  # /fhir, and at most 30 a minute per client address, so numbers cannot be tried in bulk. Exact URI beats /fhir/*.
+  - id: hdw-patient-lookup
+    name: patient-lookup
+    uri: /fhir/Patient/_search
+    methods: [POST]
+    priority: 10
+    upstream_id: hdw-api
+    plugin_config_id: hdw-authenticated
+    plugins:
+      limit-count:
+        count: 30
+        time_window: 60
+        key_type: var
+        key: remote_addr
+        group: hdw-patient-lookup
+        policy: local
+        rejected_code: 429
+        rejected_msg: "too many lookups: at most 30 a minute"
+        show_limit_quota_header: true
+
+  # The records viewer page (data stewards): the page itself is public; every data call it makes needs a token.
+  - id: hdw-viewer
+    name: records-viewer
+    uris:
+      - /viewer
+      - /viewer/*
+    methods: [GET, HEAD]
+    upstream_id: hdw-api
+    plugin_config_id: hdw-public
+
   - id: hdw-health
     name: health
     uri: /health

@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Records viewer</title>
+  <link rel="stylesheet" href="/viewer/viewer.css">
+</head>
+<body>
+  <header>
+    <h1>Records viewer</h1>
+    <p class="who">Data stewards only. Every record you open is recorded with your reason and reviewed.
+      <span id="who"></span> <button id="signout" type="button">Sign out</button></p>
+  </header>
+
+  <form id="find" autocomplete="off">
+    <label>Find by
+      <select id="system">
+        <option value="afya">Afya ID</option>
+        <option value="national-id">National ID</option>
+        <option value="ehr-mrn">Hospital patient number</option>
+        <option value="sha">SHA number</option>
+        <option value="insurer">Insurance member number</option>
+      </select>
+    </label>
+    <label id="insurer-label" hidden>Insurer
+      <select id="insurer">
+        <option value="ORG-PAYA">Payer Alpha Health Cover</option>
+        <option value="ORG-PAYB">Payer Beta Insurance</option>
+        <option value="ORG-PAYC">Payer Gamma Mutual</option>
+      </select>
+    </label>
+    <label>Number <input id="value" required spellcheck="false"></label>
+    <label class="wide">Reason <input id="reason" required maxlength="200" placeholder="e.g. privacy request 2026-114"></label>
+    <button type="submit">Show both views</button>
+  </form>
+
+  <p id="status" role="status"></p>
+
+  <main id="views" hidden>
+    <section aria-labelledby="own-h">
+      <h2 id="own-h">Identified <small>as care sees it</small></h2>
+      <dl id="own-person"></dl>
+      <ol id="own-events" class="events"></ol>
+    </section>
+    <section aria-labelledby="research-h">
+      <h2 id="research-h">De-identified <small>exactly as research sees it</small></h2>
+      <dl id="research-person"></dl>
+      <ol id="research-events" class="events"></ol>
+    </section>
+  </main>
+
+  <script type="module" src="/viewer/viewer.js"></script>
+</body>
+</html>
