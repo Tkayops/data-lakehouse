@@ -1,0 +1,25 @@
+# Two public hosts, TLS at the ingress (certificate in Secret hdw-tls: the hospital's, or cert-manager's):
+#   data.hospital.example  -> APISIX -> the Data API, the records viewer
+#   auth.hospital.example  -> Keycloak (sign-in); its admin console is not exposed (use kubectl port-forward)
+# Partner mutual TLS (HDW_PARTNER_MTLS) needs the ingress to pass the client certificate on: see the README.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: hdw
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: 25m
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [data.hospital.example, auth.hospital.example]
+      secretName: hdw-tls
+  rules:
+    - host: data.hospital.example
+      http:
+        paths:
+          - { path: /, pathType: Prefix, backend: { service: { name: apisix, port: { number: 9080 } } } }
+    - host: auth.hospital.example
+      http:
+        paths:
+          - { path: /realms/, pathType: Prefix, backend: { service: { name: keycloak, port: { number: 8080 } } } }
+          - { path: /resources/, pathType: Prefix, backend: { service: { name: keycloak, port: { number: 8080 } } } }

@@ -1,0 +1,90 @@
+# Nothing reaches a pod in this namespace unless a policy below lets it. CloudNativePG and Strimzi add their own
+# policies for their operators (and Strimzi for the Kafka listeners); the ones here cover the rest.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+---
+# The ingress controller reaches the gateway and Keycloak only.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: from-ingress
+spec:
+  podSelector:
+    matchExpressions:
+      - { key: app.kubernetes.io/name, operator: In, values: [apisix, keycloak] }
+  ingress:
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: ingress-nginx } }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: api-from-gateway
+spec:
+  podSelector: { matchLabels: { app.kubernetes.io/name: hdw-api } }
+  ingress:
+    - from: [{ podSelector: { matchLabels: { app.kubernetes.io/name: apisix } } }]
+      ports: [{ port: 8000 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: opa-and-valkey-from-api
+spec:
+  podSelector:
+    matchExpressions:
+      - { key: app.kubernetes.io/name, operator: In, values: [opa, valkey] }
+  ingress:
+    - from: [{ podSelector: { matchLabels: { app.kubernetes.io/name: hdw-api } } }]
+---
+# Keycloak: the gateway and the API fetch its keys and discovery document.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: keycloak-from-services
+spec:
+  podSelector: { matchLabels: { app: keycloak } }
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { app.kubernetes.io/name: apisix } }
+        - podSelector: { matchLabels: { app.kubernetes.io/name: hdw-api } }
+      ports: [{ port: 8080 }]
+---
+# The warehouse: its clients in this namespace, and the CloudNativePG operator (instance manager, port 8000).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: warehouse-clients
+spec:
+  podSelector: { matchLabels: { cnpg.io/cluster: warehouse } }
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - { key: app.kubernetes.io/name, operator: In, values: [hdw-api, hdw-archiver, hdw-migrate] }
+        - podSelector: { matchLabels: { strimzi.io/cluster: hdw-connect } }
+        - podSelector: { matchLabels: { cnpg.io/cluster: warehouse } }      # replication between instances
+      ports: [{ port: 5432 }]
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: cnpg-system } }
+      ports: [{ port: 8000 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: keycloak-db-clients
+spec:
+  podSelector: { matchLabels: { cnpg.io/cluster: keycloak-db } }
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { app: keycloak } }
+        - podSelector: { matchLabels: { cnpg.io/cluster: keycloak-db } }
+      ports: [{ port: 5432 }]
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: cnpg-system } }
+      ports: [{ port: 8000 }]

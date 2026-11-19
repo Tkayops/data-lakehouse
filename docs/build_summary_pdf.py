@@ -284,7 +284,7 @@ page2 = [*H2("Added from the planning whiteboard"),
                 ["Done", "Every phase 1 item; phase 3 exchange, OMOP and notes search; 5 dashboards", "Training zone, MLflow, model and card; prediction endpoint (FHIR RiskAssessment); drift report"],
                 ["Next", "Connect one real source; set up the server (encrypted disks, hardening, real-data mode); process items", "Approve a model trained on real data; schedule the drift report"],
                 ["Then", "Day 15 demo and go or no-go review", "Retrain on real de-identified data; review for approval"],
-                ["After the pilot", "Kubernetes and automatic failover; Apache NiFi", "Apache Spark, Feast, KServe; claim-denial model"]],
+                ["After the pilot", "Installing on Kubernetes (manifests ready) and automatic failover", "Apache Spark, Feast, KServe; claim-denial model"]],
                [0.14, 0.43, 0.43])]
 
 doc = BaseDocTemplate(str(OUT), pagesize=A4, leftMargin=MARGIN, rightMargin=MARGIN, topMargin=13 * mm, bottomMargin=16 * mm,

@@ -1,0 +1,10 @@
+# Everything runs in one namespace under the "restricted" Pod Security Standard: no root, no privilege escalation,
+# no added capabilities, a seccomp profile on every pod.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: hdw
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+    pod-security.kubernetes.io/warn: restricted

@@ -3,4 +3,6 @@
 FROM apache/apisix:3.19.0-debian
 USER root
 RUN apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/*
+# The gateway's configuration, so the image runs on Kubernetes as it is (compose mounts the same files over these).
+COPY --chown=apisix:apisix config.yaml apisix.yaml /usr/local/apisix/conf/
 USER apisix

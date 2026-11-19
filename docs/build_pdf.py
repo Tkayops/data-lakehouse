@@ -378,7 +378,7 @@ story += [P("Data enters once through Kafka and is kept in two tiers: the raw la
           P("Figure 1. Layers from source systems to users. The Data API (highlighted) is where every access decision is enforced.", "small")]
 story += H2("Layers")
 story += [table([["Layer", "Components", "Responsibility"],
-                 ["Ingest", "Debezium; Apache NiFi (planned); OCR with Tesseract", "Read changes from source databases; poll sources that cannot stream changes; turn scanned paper and faxes into text"],
+                 ["Ingest", "Debezium; Apache NiFi; OCR with Tesseract", "Read changes from source databases; poll sources that cannot stream changes; turn scanned paper and faxes into text"],
                  ["Bus", "Apache Kafka", "Durable landing for all data and audit events; 7-day replay"],
                  ["Lakehouse", "Apache Iceberg on object storage; PostgreSQL 18, dbt", "Raw lake: every change, all history, in an open format. Curated layer: staging mirror, conformed core, five domain schemas, marts, governance, audit, history"],
                  ["Policy", "Open Policy Agent, PostgreSQL row-level security", "Decide each request; filter rows inside every query"],
@@ -406,7 +406,7 @@ story += [table([["Layer", "Choice", "Licence", "Status"],
                  ["Research model", "OMOP CDM 5.4, built by dbt; OMOP vocabularies", "Apache-2.0", "Built, tested; vocabulary loader ready, Athena download pending"],
                  ["Notes search", "PostgreSQL full-text search behind the Data API", "PostgreSQL", "Built, tested"],
                  ["Orchestration", "Apache Airflow 3.3", "Apache-2.0", "Built, tested"],
-                 ["Ingestion without CDC", "Apache NiFi 2", "Apache-2.0", "Planned"],
+                 ["Ingestion without CDC", "Apache NiFi 2", "Apache-2.0", "Built (19 Nov 2026)"],
                  ["Document OCR", "Tesseract 5 with Poppler", "Apache-2.0 / GPL-2.0", "Built, tested"],
                  ["Raw lake", "Apache Iceberg (pyiceberg), SeaweedFS 4.52 object storage", "Apache-2.0", "Built, tested"],
                  ["Backups", "Barman Cloud to object storage (CloudNativePG in production)", "GPL-3.0 / Apache-2.0", "Built, restore drill passed"],
@@ -520,7 +520,7 @@ story += H1("Data pipeline")
 story += [P("Each source follows the same six stages. Kafka keeps everything that arrives for 7 days, so any stage can be "
             "re-run without touching the source again.", "lead")]
 story += [table([["Stage", "What happens", "Tool"],
-                 ["Capture", "Read each source database's change log; poll sources that cannot stream, with an overlap window", "Debezium; NiFi (planned)"],
+                 ["Capture", "Read each source database's change log; poll sources that cannot stream, with an overlap window", "Debezium; NiFi"],
                  ["Land", "Write every change to a mirror table in `staging`; archive raw events to Iceberg", "Debezium JDBC sink"],
                  ["Validate", "Keys, types, allowed values, code sets and cross-domain links are tested; failing rows block the publish", "dbt tests (207)"],
                  ["Conform", "Map source IDs to the enterprise patient index; map codes; stamp three timestamps; keep dimension history", "dbt models (29) + snapshot"],
@@ -937,9 +937,13 @@ story += [P("**Status, 7 November 2026:** every Stream A item is built and teste
             "client, OMOP vocabulary loading, and FHIR `_content` search over notes. "
             "**16 November 2026:** phase 3 is built (FHIR exchange server, OMOP research model, notes search), with four more "
             "Superset dashboards. The data map from the planning whiteboard is built in four stages: costs and "
-            "insurance, investigations and theatre, pharmacy, and operations.")]
+            "insurance, investigations and theatre, pharmacy, and operations. "
+            "**19 November 2026:** the Afya ID (one patient identifier, lookup by any number, records viewer and review "
+            "queue, the Afya app's sign-in client and guide); Apache NiFi for sources that cannot stream changes "
+            "(polling with a nightly full read, into staging and the raw archive); Kubernetes manifests for the core "
+            "(CloudNativePG, Strimzi, Keycloak operator, secrets from OpenBao), schema-checked but not yet installed.")]
 story += H2("Moved after the pilot to fit 3 weeks")
-story += bullets(["Kubernetes, automatic failover and a second site", "Further sources and Apache NiFi", "OpenMetadata",
+story += bullets(["Installing on Kubernetes, automatic failover and a second site", "Further sources", "OpenMetadata",
                   "Feast, Spark and KServe (the pilot uses dbt feature tables, pandas and a prediction endpoint in the API)",
                   "The claim-denial model"])
 

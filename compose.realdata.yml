@@ -50,6 +50,9 @@ services:
       OAUTH2_PROXY_COOKIE_SECURE: "true"
       OAUTH2_PROXY_REVERSE_PROXY: "true"   # only the TLS proxy reaches it
 
+  nifi:
+    ports: !reset []                    # no public port: engineers use an SSH tunnel to its address on the Docker network
+
   openbao:
     ports: !reset []                    # services reach it inside Docker; key holders unseal it with docker compose exec
 

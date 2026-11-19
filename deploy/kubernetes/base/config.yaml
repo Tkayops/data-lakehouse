@@ -1,0 +1,14 @@
+# Settings that are not secret. The production overlay replaces the host names and the object-storage endpoint.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: hdw-config
+data:
+  HDW_PUBLIC_HOST: data.hospital.example
+  HDW_AUTH_HOST: auth.hospital.example
+  OIDC_ISSUER: https://auth.hospital.example/realms/hdw
+  OIDC_JWKS_URL: http://keycloak:8080/realms/hdw/protocol/openid-connect/certs
+  HDW_S3_ENDPOINT: https://s3.hospital.example
+  AWS_DEFAULT_REGION: us-east-1
+  HDW_AFYA_APP_ORIGINS: https://app.afya.example
+  HDW_PARTNER_MTLS: "on"

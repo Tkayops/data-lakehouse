@@ -1,0 +1,18 @@
+# The Data Lakehouse core on Kubernetes: see ../README.md. Build: kustomize build overlays/production
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: hdw
+resources:
+  - namespace.yaml
+  - config.yaml
+  - secrets.yaml
+  - warehouse.yaml
+  - migrate.yaml
+  - kafka.yaml
+  - apps.yaml
+  - keycloak.yaml
+  - network-policies.yaml
+  - ingress.yaml
+labels:
+  - pairs: { app.kubernetes.io/part-of: hdw }
+    includeSelectors: false

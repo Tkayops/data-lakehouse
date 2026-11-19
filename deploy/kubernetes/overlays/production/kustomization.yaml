@@ -1,0 +1,47 @@
+# Production: set the values marked EDIT, then
+#   python3 deploy/kubernetes/render_realm.py --host <data host> --afya-origin <app origin> > overlays/production/keycloak-realm.yaml
+#   kubectl apply -k deploy/kubernetes/overlays/production
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+  - keycloak-realm.yaml
+# EDIT: the registry the images are pushed to, and their versions (scripts in the README build and push them).
+images:
+  - { name: hdw/api,      newName: registry.hospital.example/hdw/api,      newTag: "1.0.0" }
+  - { name: hdw/archiver, newName: registry.hospital.example/hdw/archiver, newTag: "1.0.0" }
+  - { name: hdw/opa,      newName: registry.hospital.example/hdw/opa,      newTag: "1.0.0" }
+  - { name: hdw/migrate,  newName: registry.hospital.example/hdw/migrate,  newTag: "1.0.0" }
+  - { name: hdw/apisix,   newName: registry.hospital.example/hdw/apisix,   newTag: "3.19.0-patched" }
+patches:
+  # EDIT: host names, object storage, the EHR database, the Afya app's origin.
+  - target: { kind: ConfigMap, name: hdw-config }
+    patch: |-
+      - { op: replace, path: /data/HDW_PUBLIC_HOST, value: data.hospital.example }
+      - { op: replace, path: /data/HDW_AUTH_HOST, value: auth.hospital.example }
+      - { op: replace, path: /data/OIDC_ISSUER, value: https://auth.hospital.example/realms/hdw }
+      - { op: replace, path: /data/HDW_S3_ENDPOINT, value: https://s3.hospital.example }
+      - { op: replace, path: /data/HDW_AFYA_APP_ORIGINS, value: https://app.afya.example }
+  - target: { kind: Keycloak, name: keycloak }
+    patch: |-
+      - { op: replace, path: /spec/hostname/hostname, value: https://auth.hospital.example }
+  - target: { kind: ObjectStore }
+    patch: |-
+      - { op: replace, path: /spec/configuration/endpointURL, value: https://s3.hospital.example }
+  - target: { kind: KafkaConnector, name: source-ehr }
+    patch: |-
+      - { op: replace, path: /spec/config/database.hostname, value: ehr-db.hospital.example }
+  - target: { kind: KafkaConnect, name: hdw-connect }
+    patch: |-
+      - { op: replace, path: /spec/build/output/image, value: registry.hospital.example/hdw/connect:3.7.0 }
+  - target: { kind: Ingress, name: hdw }
+    patch: |-
+      - { op: replace, path: /spec/tls/0/hosts, value: [data.hospital.example, auth.hospital.example] }
+      - { op: replace, path: /spec/rules/0/host, value: data.hospital.example }
+      - { op: replace, path: /spec/rules/1/host, value: auth.hospital.example }
+  # Sizes: the warehouse's memory and disk. EDIT for the hospital's volumes (the base is a small start).
+  - target: { kind: Cluster, name: warehouse }
+    patch: |-
+      - { op: replace, path: /spec/storage/size, value: 500Gi }
+      - { op: replace, path: /spec/resources, value: { requests: { cpu: "2", memory: 8Gi }, limits: { memory: 8Gi } } }
+      - { op: replace, path: /spec/postgresql/parameters/shared_buffers, value: 2GB }

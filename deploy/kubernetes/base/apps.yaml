@@ -1,0 +1,247 @@
+# Our own services. Every pod: not root, no privilege escalation, no capabilities, read-only root filesystem,
+# RuntimeDefault seccomp, no service-account token. Images are short names here; the overlay points them at the
+# registry and pins versions (kustomize "images").
+# --- OPA: the access policy (policy/), built into the image (policy/Dockerfile) ---------------------------------
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: opa
+spec:
+  replicas: 2
+  selector: { matchLabels: { app.kubernetes.io/name: opa } }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: opa }
+    spec:
+      automountServiceAccountToken: false
+      securityContext: { runAsNonRoot: true, runAsUser: 65532, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: opa
+          image: hdw/opa
+          ports: [{ name: http, containerPort: 8181 }]
+          readinessProbe: { httpGet: { path: /health, port: http }, periodSeconds: 10 }
+          livenessProbe: { httpGet: { path: /health, port: http }, periodSeconds: 20 }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 256Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: opa
+spec:
+  selector: { app.kubernetes.io/name: opa }
+  ports: [{ name: http, port: 8181, targetPort: http }]
+---
+# --- Valkey: the API's rate-limit and cache store (nothing in it is kept) ------------------------------------------
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: valkey
+spec:
+  replicas: 1
+  selector: { matchLabels: { app.kubernetes.io/name: valkey } }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: valkey }
+    spec:
+      automountServiceAccountToken: false
+      securityContext: { runAsNonRoot: true, runAsUser: 999, runAsGroup: 999, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: valkey
+          image: valkey/valkey:9.0
+          args: ["--save", "", "--appendonly", "no", "--maxmemory", "200mb", "--maxmemory-policy", "allkeys-lru"]
+          ports: [{ name: redis, containerPort: 6379 }]
+          readinessProbe: { tcpSocket: { port: redis }, periodSeconds: 10 }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts: [{ name: data, mountPath: /data }]
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 256Mi }
+      volumes: [{ name: data, emptyDir: {} }]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: valkey
+spec:
+  selector: { app.kubernetes.io/name: valkey }
+  ports: [{ name: redis, port: 6379, targetPort: redis }]
+---
+# --- The Data API ----------------------------------------------------------------------------------------------
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hdw-api
+spec:
+  replicas: 2
+  selector: { matchLabels: { app.kubernetes.io/name: hdw-api } }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: hdw-api }
+    spec:
+      automountServiceAccountToken: false
+      securityContext: { runAsNonRoot: true, runAsUser: 10001, fsGroup: 10001, seccompProfile: { type: RuntimeDefault } }
+      topologySpreadConstraints:
+        - { maxSkew: 1, topologyKey: kubernetes.io/hostname, whenUnsatisfiable: ScheduleAnyway,
+            labelSelector: { matchLabels: { app.kubernetes.io/name: hdw-api } } }
+      containers:
+        - name: api
+          image: hdw/api
+          ports: [{ name: http, containerPort: 8000 }]
+          env:
+            - { name: HDW_API_PASSWORD, valueFrom: { secretKeyRef: { name: hdw-api, key: HDW_API_PASSWORD } } }
+            - { name: DB_DSN, value: "postgresql://hdw_api:$(HDW_API_PASSWORD)@warehouse-rw:5432/hdw?sslmode=verify-full&sslrootcert=/certs/warehouse/ca.crt" }
+            - { name: HDW_COLUMN_KEY, valueFrom: { secretKeyRef: { name: hdw-column-key, key: HDW_COLUMN_KEY } } }
+            - { name: OPA_URL, value: http://opa:8181/v1/data/hdw/authz/decision }
+            - { name: VALKEY_URL, value: redis://valkey:6379/0 }
+            - { name: KAFKA_BOOTSTRAP, value: hdw-kafka-bootstrap:9092 }
+            - { name: AUTH_MODE, value: oidc }          # Keycloak tokens only
+            - { name: OIDC_ISSUER, valueFrom: { configMapKeyRef: { name: hdw-config, key: OIDC_ISSUER } } }
+            - { name: OIDC_JWKS_URL, valueFrom: { configMapKeyRef: { name: hdw-config, key: OIDC_JWKS_URL } } }
+            - { name: OPENSEARCH_URL, value: https://opensearch.hdw-audit.svc:9200 }
+            - { name: OPENSEARCH_USER, value: auditor }
+            - { name: OPENSEARCH_PASSWORD, valueFrom: { secretKeyRef: { name: hdw-api, key: OPENSEARCH_AUDITOR_PASSWORD } } }
+            - { name: MLFLOW_TRACKING_URI, value: http://mlflow.hdw-ml.svc:5000 }
+            - { name: MLFLOW_TRACKING_USERNAME, value: api }
+            - { name: MLFLOW_TRACKING_PASSWORD, valueFrom: { secretKeyRef: { name: hdw-api, key: MLFLOW_API_PASSWORD } } }
+            - { name: MLFLOW_DISABLE_TELEMETRY, value: "true" }
+            - { name: MLFLOW_HTTP_REQUEST_MAX_RETRIES, value: "1" }
+            - { name: MLFLOW_HTTP_REQUEST_TIMEOUT, value: "10" }
+            - { name: PREDICTION_ALLOW_CANDIDATE, value: "false" }
+          readinessProbe: { httpGet: { path: /health, port: http }, periodSeconds: 10 }
+          livenessProbe: { httpGet: { path: /health, port: http }, periodSeconds: 20, failureThreshold: 6 }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: warehouse-ca, mountPath: /certs/warehouse, readOnly: true }
+            - { name: exports, mountPath: /exports }
+            - { name: tmp, mountPath: /tmp }
+          resources:
+            requests: { cpu: 250m, memory: 512Mi }
+            limits: { memory: 1Gi }
+      volumes:
+        - name: warehouse-ca
+          secret: { secretName: warehouse-ca, items: [{ key: ca.crt, path: ca.crt }] }
+        - name: exports
+          persistentVolumeClaim: { claimName: api-exports }
+        - name: tmp
+          emptyDir: {}
+---
+# Bulk export ($export) files, deleted after 24 hours. Shared by the API's replicas, so ReadWriteMany.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: api-exports
+spec:
+  accessModes: [ReadWriteMany]
+  resources: { requests: { storage: 20Gi } }
+---
+# Named "api", as the gateway's configuration addresses it (gateway/apisix/apisix.yaml).
+apiVersion: v1
+kind: Service
+metadata:
+  name: api
+spec:
+  selector: { app.kubernetes.io/name: hdw-api }
+  ports: [{ name: http, port: 8000, targetPort: http }]
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: hdw-api
+spec:
+  minAvailable: 1
+  selector: { matchLabels: { app.kubernetes.io/name: hdw-api } }
+---
+# --- The raw archive (pipeline/archiver): one replica, it commits Kafka offsets after each Iceberg commit ----------
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hdw-archiver
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app.kubernetes.io/name: hdw-archiver } }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: hdw-archiver }
+    spec:
+      automountServiceAccountToken: false
+      securityContext: { runAsNonRoot: true, runAsUser: 10002, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: archiver
+          image: hdw/archiver
+          env:
+            - { name: HDW_ARCHIVER_PASSWORD, valueFrom: { secretKeyRef: { name: hdw-archiver, key: HDW_ARCHIVER_PASSWORD } } }
+            - { name: ICEBERG_CATALOG_URI, value: "postgresql+psycopg2://hdw_archiver:$(HDW_ARCHIVER_PASSWORD)@warehouse-rw:5432/hdw?sslmode=verify-full&sslrootcert=/certs/warehouse/ca.crt" }
+            - { name: KAFKA_BOOTSTRAP, value: hdw-kafka-bootstrap:9092 }
+            - { name: HDW_S3_ENDPOINT, valueFrom: { configMapKeyRef: { name: hdw-config, key: HDW_S3_ENDPOINT } } }
+            - { name: AWS_DEFAULT_REGION, valueFrom: { configMapKeyRef: { name: hdw-config, key: AWS_DEFAULT_REGION } } }
+            - { name: AWS_ACCESS_KEY_ID, valueFrom: { secretKeyRef: { name: hdw-archiver, key: AWS_ACCESS_KEY_ID } } }
+            - { name: AWS_SECRET_ACCESS_KEY, valueFrom: { secretKeyRef: { name: hdw-archiver, key: AWS_SECRET_ACCESS_KEY } } }
+            - { name: HOME, value: /tmp }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          volumeMounts:
+            - { name: warehouse-ca, mountPath: /certs/warehouse, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+          resources:
+            requests: { cpu: 100m, memory: 512Mi }
+            limits: { memory: 1Gi }
+      volumes:
+        - name: warehouse-ca
+          secret: { secretName: warehouse-ca, items: [{ key: ca.crt, path: ca.crt }] }
+        - name: tmp
+          emptyDir: {}
+---
+# --- APISIX: the gateway in front of the API (gateway/apisix, configuration in the image) --------------------------
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: apisix
+spec:
+  replicas: 2
+  selector: { matchLabels: { app.kubernetes.io/name: apisix } }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: apisix }
+    spec:
+      automountServiceAccountToken: false
+      securityContext: { runAsNonRoot: true, runAsUser: 636, fsGroup: 636, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: apisix
+          image: hdw/apisix
+          env:
+            - { name: APISIX_STAND_ALONE, value: "true" }
+            - { name: HDW_OIDC_ISSUER, valueFrom: { configMapKeyRef: { name: hdw-config, key: OIDC_ISSUER } } }
+            - { name: HDW_PARTNER_MTLS, valueFrom: { configMapKeyRef: { name: hdw-config, key: HDW_PARTNER_MTLS } } }
+            - { name: HDW_AFYA_APP_ORIGINS, valueFrom: { configMapKeyRef: { name: hdw-config, key: HDW_AFYA_APP_ORIGINS } } }
+          ports: [{ name: http, containerPort: 9080 }]
+          readinessProbe: { tcpSocket: { port: http }, periodSeconds: 10 }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+            # APISIX (nginx) writes its runtime files under its own prefix, so the root filesystem stays writable.
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 512Mi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: apisix
+spec:
+  selector: { app.kubernetes.io/name: apisix }
+  ports: [{ name: http, port: 9080, targetPort: http }]

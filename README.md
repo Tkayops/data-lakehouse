@@ -118,6 +118,7 @@ Add profiles to the `up` command to start more. Every address binds to `localhos
 | `replica` | A hot standby of the warehouse, streaming every change (`scripts/replica-drill.sh` checks it can take over) | none (read-only, inside Docker) | |
 | `audit-search` | OpenSearch and Fluent Bit: the API audit trail and the database session audit, searchable | `GET /api/v1/audit/search` on the API (auditors) | OpenSearch users in `.env` (`OPENSEARCH_*`) |
 | `vault` | OpenBao: secrets, rotation, short-lived notebook logins (`scripts/bao.sh init` once, `scripts/bao.sh unseal` after each start) | https://localhost:8200 | root token in `.bao/init.json` (laptop only) |
+| `nifi` (needs `core`, `pipeline`) | Apache NiFi: polls sources that cannot do change capture (the demo's old bed board) into `staging` and Kafka; `nifi-setup` builds the flow | https://localhost:8446/nifi | `admin`, `NIFI_ADMIN_PASSWORD` |
 
 For example, everything except BI and identity:
 
@@ -183,6 +184,8 @@ Use the same profiles you started with. Every long-running service restarts by i
 | `pipeline/connect/` | Debezium source and JDBC sink connectors (source → Kafka → `staging`, audit topic → `audit`). |
 | `pipeline/dbt/` | Build models, 200+ data tests, write-audit-publish, de-identified `mart` views, the `ml` zone, patient history snapshot. |
 | `pipeline/archiver/` | Raw archive: every change event from Kafka into the Apache Iceberg table `raw.cdc_events` on object storage. |
+| `pipeline/nifi/` | NiFi image and `setup_flow.py`, which builds the polling flow through NiFi's REST API (migration 031). |
+| `deploy/kubernetes/` | Kubernetes manifests for the core (operators: CloudNativePG, Strimzi, Keycloak, External Secrets), a production overlay and `validate.sh`. See [its README](deploy/kubernetes/README.md). |
 | `pipeline/fhir-validation/` | HL7 FHIR validator (HAPI 7.0.2) run over a sample of every resource type the API serves. |
 | `db/backup/` | Backup sidecar (Barman Cloud: WAL archiving and nightly base backups to object storage) and the restore drill. |
 | `monitoring/` | Prometheus, 13 alert rules with unit tests, Grafana "HDW Operations" dashboard, exporters. |
@@ -222,6 +225,8 @@ scripts/bao.sh init | unseal | import | rotate KEY | compose ARGS       # secret
 HDW_SECRETS=openbao scripts/realdata.sh ...                             # real-data mode with secrets from OpenBao, not .env
 scripts/afya-id-check.sh                                                # Afya ID matching, end to end (synthetic records)
 scripts/kafka-cluster-check.sh                                          # 3-broker Kafka survives one broker down (overlay below)
+docker compose --profile core --profile pipeline --profile nifi run --rm nifi-setup   # (re)build the NiFi flow
+sh deploy/kubernetes/validate.sh                                        # build and schema-check the Kubernetes manifests
 docker exec hdw-archiver-1 python verify.py                             # what the raw archive holds
 docker exec hdw-airflow-1 airflow dags trigger hdw_warehouse_build      # run the pipeline now (it also runs every 15 minutes)
 ```
@@ -324,11 +329,16 @@ Afya ID, 19 Nov 2026 (design: the doc "Afya ID: one patient identifier across th
 - **Find a person:** `POST /fhir/Patient/_search` with `identifier=<system>|<value>` (`national-id`, `ehr-mrn`, `sha`, `insurer/ORG-PAYA`, `legacy`, `afya`, or the full system URI). The value is hashed inside the warehouse and never logged (the warehouse logs no statement parameters); a GET with an identifier is refused. Someone the caller may not see looks exactly like nobody. Policy action `lookup`: clinicians by anything, claims officers by SHA or insurer numbers, data scientists and partners not at all. The gateway allows 30 lookups a minute; alerts on guessing (more than 20 misses in 15 minutes) and volume (more than 100 people an hour).
 - **Pull the record:** `GET /fhir/Patient/{afya id}/$everything` (every part, each under its own decision, paged) and `GET /api/v1/afya/{afya id}/timeline` (one dated list).
 - **Records viewer** (http://localhost:8000/viewer, Keycloak role `data_steward`, test user `dev.data_steward`): type any identifier and see the record identified and exactly as research sees it, side by side, records withheld from research marked. A reason is required and audited; every opening raises an alert for compliance.
-- Not built yet: a screen for the review queue (decisions are an SQL call today), and the Afya app itself.
+- **Review queue** in the records viewer (tab "Review queue", `GET`/`POST /api/v1/afya/review`): the provisional record beside its candidates, "Same person" or "A different person", with a reason.
+- **The Afya app's connection** (the app itself is separate): Keycloak client `afya-app` (public, PKCE), CORS at the gateway for its origin (`HDW_AFYA_APP_ORIGINS`), and [the integration guide](docs/afya-app-integration.md).
 
 Also on 19 Nov: MLflow for people sits behind Keycloak (oauth2-proxy, http://localhost:5001; jobs keep basic auth inside Docker), `scripts/realdata.sh` and `scripts/bao.sh compose` read secrets from OpenBao (`HDW_SECRETS=openbao`), and `compose.kafka-cluster.yml` is the production Kafka layout (3 brokers, replication 3, 2 in sync; `scripts/kafka-cluster-check.sh`: one broker down loses and stops nothing, two down refuses writes). Switch to it before real data, as the connectors snapshot again into a new cluster.
 
-Not built in the pilot (planned after it): NiFi for sources without change-data-capture, Kubernetes manifests, automatic failover and a second site.
+NiFi and Kubernetes, 19 Nov 2026:
+- **NiFi** (profile `nifi`, migration 031) for sources that cannot do change capture. The demo: an old bed board (`legacy.bed_status`, outside the Debezium publication). Every minute NiFi reads the rows whose `updated_at` moved past the last one it read, and every night at 02:30 the whole table (catching a change committed late with an older timestamp); it upserts them into `staging.legacy_bed_status` (as `hdw_nifi`, which may write that table only, over verified TLS) and publishes each row to `nifi.legacy.bed_status`, which the archiver keeps beside the change-capture topics (op `r`). HTTPS with a local-CA certificate; passwords stored encrypted in the flow. Alert `NiFiLandingStale` after 26 hours without a landing. Polling cannot see deletes; the source would need a deleted flag. Tested: 500 rows land and publish; three updates give exactly three messages and three archive rows; the polling position survives a restart.
+- **Kubernetes manifests** (`deploy/kubernetes`): CloudNativePG warehouse (3 instances, synchronous standby, Barman Cloud plugin backups), Strimzi Kafka (3 nodes) and Connect with the three connectors, the API, archiver, OPA, Valkey and APISIX, Keycloak with a hardened realm import, secrets from OpenBao through External Secrets, default-deny network policies, restricted pods. `validate.sh` checks all 41 resources strictly against Kubernetes' and the operators' schemas. Not yet applied to a real cluster.
+
+Not built yet: automatic failover across sites and a second site; NiFi and the other add-on services on Kubernetes.
 
 ## Before production
 
