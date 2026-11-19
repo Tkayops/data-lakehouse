@@ -1,0 +1,87 @@
+# Kafka as production runs it: 3 brokers (each also a KRaft controller), every topic on all 3, and a write
+# acknowledged only once 2 have it (min.insync.replicas 2, acks=all), so losing one broker loses nothing and stops
+# nothing. Every Kafka client gets all three addresses.
+#
+#   docker compose -f docker-compose.yml -f compose.kafka-cluster.yml --profile core --profile pipeline up -d
+#   HDW_KAFKA_REPLICATION_FACTOR=3 scripts/register-connectors.sh      (new change-capture topics on all 3)
+#   scripts/kafka-cluster-check.sh                                   (one broker down: nothing lost; two down: writes refused)
+#
+# It starts a new cluster in its own volumes (kafka-cluster-1..3): set it up before real data, as the source
+# connectors snapshot their tables again into it. About 1.5 GB of memory for the three brokers.
+
+x-kafka-cluster: &kafka-cluster
+  image: hdw/kafka:4.4.0-patched
+  profiles: [core]
+  restart: unless-stopped
+  healthcheck: { test: ["CMD", "bash", "-c", "echo > /dev/tcp/127.0.0.1/9092"], interval: 5s, timeout: 3s, retries: 30 }
+  networks: [hdw]
+
+x-kafka-cluster-env: &kafka-cluster-env
+  CLUSTER_ID: _PbLvzmkRiyCRmvuXJLotg
+  KAFKA_PROCESS_ROLES: broker,controller
+  KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+  KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+  KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+  KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093,2@kafka-2:9093,3@kafka-3:9093
+  KAFKA_DEFAULT_REPLICATION_FACTOR: 3
+  KAFKA_MIN_INSYNC_REPLICAS: 2
+  KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 3
+  KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 3
+  KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 2
+  KAFKA_UNCLEAN_LEADER_ELECTION_ENABLE: "false"
+  KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+  KAFKA_LOG_RETENTION_HOURS: 168        # 7-day replay window
+  KAFKA_LOG_DIRS: /var/lib/kafka/data
+  KAFKA_HEAP_OPTS: "-Xms256m -Xmx512m"
+
+services:
+  kafka:
+    environment: !override
+      <<: *kafka-cluster-env
+      KAFKA_NODE_ID: 1
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+    volumes: !override [kafka-cluster-1:/var/lib/kafka/data]
+
+  kafka-2:
+    <<: *kafka-cluster
+    environment:
+      <<: *kafka-cluster-env
+      KAFKA_NODE_ID: 2
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-2:9092
+    volumes: [kafka-cluster-2:/var/lib/kafka/data]
+
+  kafka-3:
+    <<: *kafka-cluster
+    environment:
+      <<: *kafka-cluster-env
+      KAFKA_NODE_ID: 3
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-3:9092
+    volumes: [kafka-cluster-3:/var/lib/kafka/data]
+
+  # Every client: all three brokers, and the Connect worker's own topics on all three.
+  api:
+    environment:
+      KAFKA_BOOTSTRAP: kafka:9092,kafka-2:9092,kafka-3:9092
+  archiver:
+    environment:
+      KAFKA_BOOTSTRAP: kafka:9092,kafka-2:9092,kafka-3:9092
+  connect:
+    environment:
+      BOOTSTRAP_SERVERS: kafka:9092,kafka-2:9092,kafka-3:9092
+      CONFIG_STORAGE_REPLICATION_FACTOR: 3
+      OFFSET_STORAGE_REPLICATION_FACTOR: 3
+      STATUS_STORAGE_REPLICATION_FACTOR: 3
+
+  kafka-exporter:
+    command: !override
+      - --kafka.server=kafka:9092
+      - --kafka.server=kafka-2:9092
+      - --kafka.server=kafka-3:9092
+      - --kafka.version=4.0.0
+      - --group.filter=^connect-sink-(staging|audit)$$
+      - --log.level=warn
+
+volumes:
+  kafka-cluster-1:
+  kafka-cluster-2:
+  kafka-cluster-3:
