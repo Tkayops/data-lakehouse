@@ -1,0 +1,48 @@
+# SIMBIS source (profile simbis, migration 032): a MariaDB to restore the SIMBIS dump into, and the loader that
+# copies its patient master into staging.simbis_master_customer. The real 14 GB dump is restored on the server, not a
+# laptop; locally use a small or synthetic sample. Included from ../docker-compose.yml.
+#
+#   scripts/simbis-load.sh restore /path/to/dump.sql[.gz]   restore a dump into the MariaDB
+#   scripts/simbis-load.sh run                              copy master_customer into staging (then dbt build)
+
+services:
+  simbis-source:
+    image: mariadb:11.4.12
+    profiles: [simbis]
+    restart: unless-stopped
+    environment:
+      MARIADB_ROOT_PASSWORD: ${SIMBIS_SOURCE_PASSWORD:?run scripts/init-env.sh first}
+      MARIADB_DATABASE: bliss_simbis
+    command: ["--max-allowed-packet=1G", "--innodb-buffer-pool-size=256M"]
+    volumes:
+      - simbis-data:/var/lib/mysql
+    ports: ["127.0.0.1:3306:3306"]
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    mem_limit: 768m
+    networks: [hdw]
+
+  simbis-load:
+    build: ../pipeline/simbis
+    image: hdw/simbis-loader:1.0
+    profiles: [simbis]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      simbis-source: { condition: service_healthy }
+    environment:
+      SIMBIS_MYSQL_HOST: simbis-source
+      SIMBIS_MYSQL_PORT: "3306"
+      SIMBIS_MYSQL_DB: bliss_simbis
+      SIMBIS_MYSQL_USER: ${SIMBIS_MYSQL_USER:-root}   # a read-only MariaDB user in production
+      SIMBIS_MYSQL_PASSWORD: ${SIMBIS_SOURCE_PASSWORD:-}
+      SIMBIS_MYSQL_CHARSET: ${SIMBIS_MYSQL_CHARSET:-latin1}   # the dump's charset
+      STAGING_DSN: postgresql://hdw_loader:${HDW_LOADER_PASSWORD:-}@warehouse:5432/hdw
+      SIMBIS_BATCH: "1000"
+    restart: "no"
+    networks: [hdw]
+
+volumes:
+  simbis-data:

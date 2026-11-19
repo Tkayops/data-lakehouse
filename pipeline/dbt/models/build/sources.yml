@@ -66,6 +66,13 @@ sources:
     tables:
       - {name: scanned_documents}
       - {name: reviews, identifier: scanned_document_reviews}
+  # SIMBIS hospital system (migration 032), normalised to the EHR patient contract by views in staging.
+  - name: simbis
+    schema: staging
+    tables:
+      - {name: patients, identifier: simbis_patients}
+      - {name: cover, identifier: simbis_cover}
+      - {name: visits, identifier: simbis_visits}
   # The Afya ID register (migration 029), brought up to date by mpi.sync() before every build (on-run-start).
   - name: mpi
     schema: mpi

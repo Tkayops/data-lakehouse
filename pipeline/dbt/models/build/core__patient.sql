@@ -1,11 +1,22 @@
 -- One row per person, keyed by the Afya ID (migration 029). When several source records belong to one person, the
--- most recently updated one gives the demographics. The national ID lands sealed (024), stored encrypted (022).
-with opened as (
+-- most recently updated one gives the demographics — across sources, so a SIMBIS record can supersede a demo EHR one
+-- for the same Afya ID. The national ID lands sealed (024), stored encrypted (022).
+-- Sources: the demo EHR and SIMBIS (migration 032), each already normalised to the same columns.
+with feed as (
+  select 'ehr'::text as source_system, patient_no, national_id, first_name, last_name, dob, gender,
+         phone, email, address, town, home_facility, confidentiality, sensitivity, updated_at
+  from {{ source('ehr', 'patients') }}
+  union all
+  select 'simbis', patient_no, national_id, first_name, last_name, dob, gender,
+         phone, email, address, town, home_facility, confidentiality, sensitivity, updated_at
+  from {{ source('simbis', 'patients') }}
+), opened as (
   select p.*, pi.patient_id as afya_id, nullif(trim({{ opened('p.national_id') }}), '') as national_id_plain
-  from {{ source('ehr', 'patients') }} p
-  join {{ ref('core__patient_identifier') }} pi on pi.source_system = 'ehr' and pi.source_patient_id = p.patient_no
+  from feed p
+  join {{ ref('core__patient_identifier') }} pi
+    on pi.source_system = p.source_system and pi.source_patient_id = p.patient_no
 ), ranked as (
-  select o.*, row_number() over (partition by o.afya_id order by o.updated_at desc, o.patient_no) as rn
+  select o.*, row_number() over (partition by o.afya_id order by o.updated_at desc, o.source_system, o.patient_no) as rn
   from opened o
 )
 select afya_id as patient_id,
