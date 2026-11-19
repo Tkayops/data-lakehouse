@@ -896,6 +896,81 @@
         "user/Device.rs",
         "user/Location.rs"
       ]
+    },
+    {
+      "clientId": "afya-app",
+      "name": "Afya app",
+      "description": "Public client, PKCE: the Afya app (staff). Redirect URIs are placeholders until the app's addresses are known.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "bearerOnly": false,
+      "consentRequired": false,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "frontchannelLogout": true,
+      "fullScopeAllowed": true,
+      "redirectUris": [
+        "http://localhost:3000/*",
+        "afya://auth/callback"
+      ],
+      "webOrigins": [
+        "http://localhost:3000"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:3000/*",
+        "oauth2.device.authorization.grant.enabled": "false",
+        "oidc.ciba.grant.enabled": "false",
+        "use.refresh.tokens": "true"
+      },
+      "defaultClientScopes": [
+        "basic",
+        "profile",
+        "email",
+        "roles",
+        "web-origins",
+        "acr",
+        "hdw-api-claims"
+      ],
+      "optionalClientScopes": [
+        "user/*.rs",
+        "user/Patient.rs",
+        "user/Encounter.rs",
+        "user/Condition.rs",
+        "user/Claim.rs",
+        "user/Coverage.rs",
+        "user/Invoice.rs",
+        "user/SupplyRequest.rs",
+        "hdw/*.read",
+        "hdw/staging.read",
+        "hdw/core.read",
+        "hdw/clinical_inpatient.read",
+        "hdw/clinical_outpatient.read",
+        "hdw/finance.read",
+        "hdw/sales.read",
+        "hdw/claims.read",
+        "hdw/procurement.read",
+        "hdw/diagnostics.read",
+        "hdw/pharmacy.read",
+        "hdw/operations.read",
+        "hdw/mart.read",
+        "hdw/governance.read",
+        "hdw/audit.read",
+        "user/ServiceRequest.rs",
+        "user/Observation.rs",
+        "user/DiagnosticReport.rs",
+        "user/DocumentReference.rs",
+        "user/Procedure.rs",
+        "user/Medication.rs",
+        "user/MedicationRequest.rs",
+        "user/MedicationDispense.rs",
+        "user/ChargeItem.rs",
+        "user/Device.rs",
+        "user/Location.rs"
+      ]
     }
   ],
   "users": [

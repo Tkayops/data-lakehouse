@@ -22,10 +22,12 @@ nginx_config:
   envs:
     - HDW_OIDC_ISSUER
     - HDW_PARTNER_MTLS
+    - HDW_AFYA_APP_ORIGINS
 
 # Load only the plugins the routes use (explicit allow-list instead of APISIX's default set).
 plugins:
   - request-id
+  - cors                      # the Afya app calls the API from its own origin (HDW_AFYA_APP_ORIGINS)
   - openid-connect
   - limit-count
   - proxy-rewrite             # /exchange/fhir -> the exchange server's /fhir (phase 3)

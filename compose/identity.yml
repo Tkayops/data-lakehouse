@@ -133,6 +133,8 @@ services:
       HDW_OIDC_ISSUER: ${HDW_KEYCLOAK_PUBLIC_URL:-http://localhost:8080}/realms/hdw
       # Partner tokens need a matching client certificate (mutual TLS on the TLS proxy): required in real-data mode.
       HDW_PARTNER_MTLS: ${HDW_PARTNER_MTLS:-off}
+      # Browser apps allowed to call the API (comma-separated origins): the Afya app.
+      HDW_AFYA_APP_ORIGINS: ${HDW_AFYA_APP_ORIGINS:-http://localhost:3000}
     volumes:
       - ../gateway/apisix/config.yaml:/usr/local/apisix/conf/config.yaml:ro
       - ../gateway/apisix/apisix.yaml:/usr/local/apisix/conf/apisix.yaml:ro

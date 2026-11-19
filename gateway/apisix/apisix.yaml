@@ -31,6 +31,14 @@ plugin_configs:
   - id: hdw-authenticated
     desc: "Keycloak bearer token + per-IP rate limit + request id"
     plugins:
+      # The Afya app (and any other browser app) may call from these origins only; preflights are answered here.
+      cors:
+        allow_origins: "${{HDW_AFYA_APP_ORIGINS:=http://localhost:3000}}"
+        allow_methods: "GET,POST,OPTIONS"
+        allow_headers: "Authorization,Content-Type,X-Purpose-Of-Use,X-View,X-Access-Reason,X-Request-Id"
+        expose_headers: "X-Request-Id,X-RateLimit-Remaining,Content-Location"
+        max_age: 600
+        allow_credential: false
       request-id:
         header_name: X-Request-Id
         include_in_response: true
