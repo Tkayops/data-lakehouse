@@ -8,7 +8,7 @@
   coalesce(string_to_array(nullif(trim({{ col }}), ''), ','), '{}'::text[])
 {%- endmacro %}
 
-{# Enterprise patient ID: the same national ID in any source system maps to the same person. #}
+{# Retired by the Afya ID (migration 029): kept for reference; mpi.legacy_patient_id computes the same value. #}
 {# A national ID as it lands in staging is sealed (migration 024): this opens it, for use inside this build only. #}
 {% macro opened(column) -%}
   governance.reveal(governance.sealed_to_protected({{ column }}))

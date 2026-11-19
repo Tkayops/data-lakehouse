@@ -66,3 +66,9 @@ sources:
     tables:
       - {name: scanned_documents}
       - {name: reviews, identifier: scanned_document_reviews}
+  # The Afya ID register (migration 029), brought up to date by mpi.sync() before every build (on-run-start).
+  - name: mpi
+    schema: mpi
+    tables:
+      - {name: person}
+      - {name: identifier}

@@ -1,16 +1,15 @@
--- One row per person. When two source records share a national ID, the most recently updated wins.
--- The national ID lands sealed (migration 024) and is stored encrypted (022); dbt connects with hdw.column_key.
+-- One row per person, keyed by the Afya ID (migration 029). When several source records belong to one person, the
+-- most recently updated one gives the demographics. The national ID lands sealed (024), stored encrypted (022).
 with opened as (
-  select p.*, nullif(trim({{ opened('p.national_id') }}), '') as national_id_plain
+  select p.*, pi.patient_id as afya_id, nullif(trim({{ opened('p.national_id') }}), '') as national_id_plain
   from {{ source('ehr', 'patients') }} p
+  join {{ ref('core__patient_identifier') }} pi on pi.source_system = 'ehr' and pi.source_patient_id = p.patient_no
 ), ranked as (
-  select o.*, {{ enterprise_id('o.national_id_plain', "'ehr'", 'o.patient_no') }} as enterprise_id,
-         row_number() over (partition by {{ enterprise_id('o.national_id_plain', "'ehr'", 'o.patient_no') }}
-                            order by o.updated_at desc, o.patient_no) as rn
+  select o.*, row_number() over (partition by o.afya_id order by o.updated_at desc, o.patient_no) as rn
   from opened o
 )
-select enterprise_id as patient_id,
-       governance.research_id(enterprise_id) as research_id,
+select afya_id as patient_id,
+       governance.research_id(afya_id) as research_id,
        first_name as given_name, last_name as family_name, governance.protect(national_id_plain) as national_id,
        dob as birth_date,
        case gender when 'M' then 'male' when 'F' then 'female' when 'O' then 'other' else 'unknown' end as sex,
