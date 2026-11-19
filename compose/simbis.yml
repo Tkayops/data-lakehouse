@@ -13,7 +13,10 @@ services:
     environment:
       MARIADB_ROOT_PASSWORD: ${SIMBIS_SOURCE_PASSWORD:?run scripts/init-env.sh first}
       MARIADB_DATABASE: bliss_simbis
-    command: ["--max-allowed-packet=1G", "--innodb-buffer-pool-size=256M"]
+    # DYNAMIC row format + relaxed strict mode: SIMBIS has very wide tables (master_medicine has 130+ columns) that an
+    # old 10.1 dump restores into 11.4 only with off-page storage, or InnoDB rejects them with "Row size too large".
+    command: ["--max-allowed-packet=1G", "--innodb-buffer-pool-size=256M",
+              "--innodb-strict-mode=0", "--innodb-default-row-format=dynamic"]
     volumes:
       - simbis-data:/var/lib/mysql
     ports: ["127.0.0.1:3306:3306"]
