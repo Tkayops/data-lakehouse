@@ -341,7 +341,7 @@ JOBS = {
         "map": map_payer("tpa"), "noun": "TPAs",
     },
     "products_service": {
-        "select": "SELECT itemcode, itemname, categoryname, unitname_abbreviation AS unit, rateperunit, updatetime FROM master_services",
+        "select": "SELECT itemcode, itemname, categoryname, NULL AS unit, rateperunit, updatetime FROM master_services",
         "since_col": "updatetime", "target": "staging.simbis_product", "key": "product_key",
         "columns": ["product_key", "product_type", "itemcode", "itemname", "category", "unit", "list_price",
                     "generic_name", "manufacturer", "formula", "updated_at"],
@@ -481,6 +481,8 @@ def run_job(job, my, pg, since):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--table", choices=[*JOBS, "all"], default="all", help="which table(s) to load")
+    ap.add_argument("--check", action="store_true",
+                    help="dry-run every job's SELECT (no rows read, nothing written) and list the ones that fail")
     ap.add_argument("--since", help="only rows changed on/after this date (YYYY-MM-DD)")
     args = ap.parse_args()
     jobs = JOBS.values() if args.table == "all" else [JOBS[args.table]]
@@ -491,6 +493,18 @@ def main():
         database=os.environ["SIMBIS_MYSQL_DB"], charset=os.environ.get("SIMBIS_MYSQL_CHARSET", "latin1"),
         cursorclass=pymysql.cursors.SSDictCursor, init_command="SET sql_mode=''", read_timeout=600,
     )
+    if args.check:
+        bad = 0
+        for name, job in ((n, j) for n, j in JOBS.items() if j in list(jobs)):
+            try:
+                with my.cursor() as mc:
+                    mc.execute(f"SELECT * FROM ({job['select']}) AS q LIMIT 0")
+                print(f"simbis-loader: check {name}: ok", flush=True)
+            except pymysql.err.Error as e:
+                bad += 1
+                print(f"simbis-loader: check {name}: FAIL {e}", flush=True)
+        my.close()
+        return 1 if bad else 0
     try:
         with psycopg.connect(os.environ["STAGING_DSN"], application_name="hdw-simbis-loader") as pg:
             for job in jobs:
