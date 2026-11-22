@@ -78,7 +78,7 @@
       <table id="compare-counts"></table>
       <form id="verdict-form" autocomplete="off">
         <label>Decision <select id="verdict"><option value="verified">Verified: the record is correct</option><option value="discrepancy">Discrepancy: something is wrong</option><option value="needs_fix">Needs a fix at the source</option></select></label>
-        <label class="wide">Fields flagged <input id="verdict-fields" spellcheck="false" placeholder="e.g. birth_date, phone"></label>
+        <fieldset class="wide"><legend>Fields flagged (the ones that differ are ticked for you)</legend><div id="verdict-fields" class="checks"></div></fieldset>
         <label class="wide">Note <input id="verdict-note" maxlength="2000" placeholder="what you checked or what is wrong"></label>
         <button type="submit">Record decision</button>
       </form>
@@ -98,7 +98,7 @@
       <label>Label <input id="grant-label" maxlength="200" placeholder="e.g. Payer Alpha claims review"></label>
       <label>Level <select id="grant-level"></select></label>
       <label>Ends in (days) <input id="grant-days" type="number" min="1" max="365" value="30" required></label>
-      <fieldset class="wide"><legend>Endpoints</legend><div id="grant-endpoints" class="checks"></div></fieldset>
+      <fieldset class="wide"><legend>Endpoints this grant opens</legend><div id="grant-endpoints"></div></fieldset>
       <fieldset class="wide"><legend>Purposes</legend><div id="grant-purposes" class="checks"></div></fieldset>
       <p id="grant-level-hint" class="hint wide"></p>
       <label class="wide">Reason <input id="grant-reason" required minlength="3" maxlength="500" placeholder="why this access is needed"></label>
@@ -112,6 +112,11 @@
     </form>
     <div id="grant-list"></div>
   </section>
+
+  <div id="journey-tools" hidden>
+    <label>Show <select id="journey-kind"></select></label>
+    <span id="journey-counts" class="hint"></span>
+  </div>
 
   <main id="views" hidden>
     <section aria-labelledby="own-h">

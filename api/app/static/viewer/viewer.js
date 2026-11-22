@@ -11,6 +11,12 @@ $('who').textContent = `Signed in as ${keycloak.tokenParsed?.preferred_username 
 $('signout').addEventListener('click', () => keycloak.logout({ redirectUri: location.href }));
 $('system').addEventListener('change', () => { $('insurer-label').hidden = $('system').value !== 'insurer'; });
 
+// One reason for the whole session: typing it on any tab fills it on the others.
+const REASONS = ['reason', 'review-reason', 'validate-reason'];
+for (const id of REASONS) {
+  $(id).addEventListener('input', () => { for (const other of REASONS) if (other !== id) $(other).value = $(id).value; });
+}
+
 const status = (text, error = false) => { $('status').textContent = text; $('status').className = error ? 'error' : ''; };
 
 async function call(path, { method = 'GET', body, research = false, json = false, reason = $('reason').value } = {}) {
@@ -42,8 +48,9 @@ function person(dl, p, research) {
   row('Name', name || 'removed');
   row('Date of birth', p.birthDate);
   row('Sex', p.gender);
+  const LABEL = { 'urn:hdw:national-id': 'National ID', 'urn:hdw:research-id': 'Research ID' };
   for (const i of p.identifier ?? []) {
-    if (i.value !== p.id) row(i.system.split('/').pop().replace(/-/g, ' '), i.value);
+    if (i.value !== p.id) row(LABEL[i.system] ?? i.system.split(/[/:]/).pop().replace(/-/g, ' '), i.value);
   }
   row('Phone, email', (p.telecom ?? []).map((t) => t.value).join(', ') || (research ? 'removed' : ''));
 }
@@ -61,6 +68,31 @@ function events(ol, list, others) {
   }
   if (!list.length) { const li = document.createElement('li'); li.textContent = 'Nothing visible.'; ol.append(li); }
 }
+
+// The journey: every record as one dated list, once identified and once as research sees it, filterable by kind.
+let journey = null;
+function renderJourney() {
+  if (!journey) return;
+  const kind = $('journey-kind').value;
+  const pick = (list) => (kind ? list.filter((e) => e.kind === kind) : list);
+  events($('own-events'), pick(journey.own), journey.seen);
+  events($('research-events'), pick(journey.research), null);
+}
+function setJourney(own, research, seen) {
+  journey = { own, research, seen };
+  const kinds = {};
+  for (const e of own) kinds[e.kind] = (kinds[e.kind] ?? 0) + 1;
+  const sel = $('journey-kind'); sel.replaceChildren();
+  const all = document.createElement('option'); all.value = ''; all.textContent = `Everything (${own.length})`; sel.append(all);
+  for (const [k, n] of Object.entries(kinds).sort()) {
+    const o = document.createElement('option'); o.value = k; o.textContent = `${k} (${n})`; sel.append(o);
+  }
+  const day = (e) => (e?.date ?? '').slice(0, 10) || '?';
+  $('journey-counts').textContent = own.length ? `${own.length} records, ${day(own.at(-1))} to ${day(own[0])}, newest first` : '';
+  $('journey-tools').hidden = !own.length;
+  renderJourney();
+}
+$('journey-kind').addEventListener('change', renderJourney);
 
 $('find').addEventListener('submit', async (ev) => {
   ev.preventDefault();
@@ -83,8 +115,7 @@ $('find').addEventListener('submit', async (ev) => {
     person($('own-person'), own.patient, false);
     person($('research-person'), research.patient, true);
     const seen = new Set(research.events.map((e) => `${e.kind}/${e.id}`));
-    events($('own-events'), own.events, seen);
-    events($('research-events'), research.events, null);
+    setJourney(own.events, research.events, seen);
     const hidden = own.events.filter((e) => !seen.has(`${e.kind}/${e.id}`)).length;
     status(`${own.count} records for care, ${research.count} for research` + (hidden ? `; ${hidden} withheld from research.` : '.'));
     $('views').hidden = false;
@@ -106,6 +137,7 @@ function show(tab) {
   for (const t of TABS) $(`tab-${t}`).classList.toggle('on', t === tab);
   $('find').hidden = tab !== 'find';
   $('views').hidden = true;
+  $('journey-tools').hidden = true;
   $('review').hidden = tab !== 'review';
   $('validate').hidden = tab !== 'validate';
   $('access').hidden = tab !== 'access';
@@ -114,9 +146,6 @@ function show(tab) {
   if (tab === 'access') loadAccess();
 }
 for (const t of TABS) $(`tab-${t}`).addEventListener('click', () => show(t));
-if (!isSteward && isAdmin) show('access');
-else $('access').hidden = true;
-
 function card(p, extra, provisional) {
   const div = document.createElement('div');
   div.className = provisional ? 'card provisional' : 'card';
@@ -178,6 +207,7 @@ if (isSteward) {
 
 // Validate data -------------------------------------------------------------------------------------------------
 const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
+const FIELD_NAMES = ['given_name', 'family_name', 'birth_date', 'sex', 'phone', 'email', 'address_line', 'city', 'home_facility_id', 'national_id'];
 const KIND = { error: 'Build error', conflict: 'Conflict', no_source: 'No source' };
 const STATUS = { match: 'matches', differs: 'DIFFERS', missing_in_core: 'missing in curated', missing_in_source: 'missing in source',
                  missing_in_fhir: 'missing in FHIR', not_checked: 'not checked' };
@@ -198,11 +228,14 @@ function table(head, rows, statusCol) {
   return t;
 }
 
+let validationSeq = 0;   // a slower, older request must not overwrite a newer answer
 async function loadValidation() {
+  const mine = ++validationSeq;
   const reason = $('validate-reason').value;
   if (!reason.trim()) { status('Give a reason first.', true); $('validate-reason').focus(); return; }
   try {
     const q = await call(`/api/v1/validation/queue?status=${$('validate-status').value}&kind=${$('validate-kind').value}&limit=100`, { reason });
+    if (mine !== validationSeq) return;
     const open = q.summary.filter((s) => s.open).reduce((n, s) => n + s.count, 0);
     $('validate-count').textContent = open ? `(${open})` : '';
     $('validate-summary').textContent = `${q.total} match${q.total === 1 ? '' : 'es'}; ` +
@@ -259,7 +292,18 @@ async function openCompare(afya) {
       hist.append(li);
     }
     if (!h.reviews.length) hist.append(el('li', 'No decision recorded yet.'));
+    const differ = new Set(c.sources.flatMap((s) => s.differing));
+    for (const f of c.fhir.fields) if (f.status !== 'match') differ.add(f.field);
+    if (c.summary.issues.some((i) => i.startsWith('Encounters'))) differ.add('encounters');
+    const vbox = $('verdict-fields'); vbox.replaceChildren();
+    for (const f of [...FIELD_NAMES, 'encounters']) {
+      const l = el('label', undefined, 'check'); const i = document.createElement('input');
+      i.type = 'checkbox'; i.name = 'vfield'; i.value = f; i.checked = differ.has(f);
+      l.append(i, document.createTextNode(` ${f.replace(/_/g, ' ')}`)); vbox.append(l);
+    }
+    $('verdict').value = c.summary.status === 'consistent' ? 'verified' : 'discrepancy';
     $('compare').hidden = false;
+    $('compare').scrollIntoView({ behavior: 'smooth', block: 'start' });
     status('');
   } catch (err) { status(err.message, true); }
 }
@@ -269,12 +313,12 @@ $('validate-open').addEventListener('click', () => { if ($('validate-afya').valu
 $('verdict-form').addEventListener('submit', async (ev) => {
   ev.preventDefault();
   const afya = $('compare').dataset.afya;
-  const fields = $('verdict-fields').value.split(',').map((x) => x.trim()).filter(Boolean);
+  const fields = [...document.querySelectorAll('input[name=vfield]:checked')].map((i) => i.value);
   try {
     await call(`/api/v1/validation/patient/${encodeURIComponent(afya)}/verdict`, { method: 'POST', json: true, reason: $('validate-reason').value,
       body: JSON.stringify({ verdict: $('verdict').value, fields, note: $('verdict-note').value }) });
     status(`Decision recorded for ${afya}.`);
-    $('verdict-fields').value = ''; $('verdict-note').value = '';
+    $('verdict-note').value = '';
     await openCompare(afya);
     loadValidation();
   } catch (err) { status(err.message, true); }
@@ -283,14 +327,33 @@ if (isSteward) $('tab-validate').addEventListener('click', () => { if ($('valida
 
 // Access grants -------------------------------------------------------------------------------------------------
 let accessReady = false;
+// Keep the grant form from making a contradictory choice: consent level is for organisations, and aggregate level
+// opens summary figures only.
+function syncGrant() {
+  const person = $('grant-type').value === 'user';
+  for (const o of $('grant-level').options) o.disabled = o.value === 'consent' && person;
+  if (person && $('grant-level').value === 'consent') $('grant-level').value = 'deidentified';
+  const agg = $('grant-level').value === 'aggregate';
+  for (const i of document.querySelectorAll('input[name=endpoint]')) {
+    i.disabled = agg && i.value !== 'aggregate';
+    if (agg) i.checked = i.value === 'aggregate';
+    else if (wasAggregate) i.checked = false;   // leaving aggregate level: drop the choice that was forced
+  }
+  wasAggregate = agg;
+}
+let wasAggregate = false;
+let accessSeq = 0;
 async function loadAccess() {
+  const mine = ++accessSeq;
   try {
     if (!accessReady) {
       const cat = await call('/api/v1/access/endpoints', { reason: 'managing access grants' });
       const lv = $('grant-level'); lv.replaceChildren();
       for (const l of cat.levels) { const o = el('option', l.level); o.value = l.level; o.title = l.meaning; lv.append(o); }
       const hint = () => { $('grant-level-hint').textContent = cat.levels.find((l) => l.level === lv.value)?.meaning ?? ''; };
-      lv.addEventListener('change', hint); hint();
+      lv.value = 'deidentified';   // the least-privileged record level is the default; widen it on purpose
+      lv.addEventListener('change', () => { hint(); syncGrant(); }); hint();
+      $('grant-type').addEventListener('change', syncGrant);
       const box = (parent, items, name, label) => {
         parent.replaceChildren();
         for (const it of items) {
@@ -298,13 +361,29 @@ async function loadAccess() {
           i.type = 'checkbox'; i.name = name; i.value = it.value; l.append(i, document.createTextNode(` ${it.label ?? it.value}`)); parent.append(l);
         }
       };
-      box($('grant-endpoints'), cat.endpoints.map((e) => ({ value: e })), 'endpoint');
+      const groups = [
+        ['FHIR resources', (e) => e.startsWith('fhir:'), (e) => (e === 'fhir:*' ? 'All FHIR resources' : e.slice(5))],
+        ['Datasets', (e) => e.startsWith('dataset:'), (e) => (e === 'dataset:*' ? 'All datasets' : e.slice(8))],
+        ['Other', (e) => !e.includes(':'), (e) => (e === 'aggregate' ? 'Summary figures (aggregate)' : 'Audit trail')],
+      ];
+      const host = $('grant-endpoints'); host.replaceChildren();
+      for (const [title, test, label] of groups) {
+        const g = el('div', undefined, 'group'); g.append(el('h5', title));
+        const row = el('div', undefined, 'checks');
+        for (const e of cat.endpoints.filter(test)) {
+          const l = el('label', undefined, e.endsWith(':*') ? 'check all' : 'check'); const i = document.createElement('input');
+          i.type = 'checkbox'; i.name = 'endpoint'; i.value = e; l.append(i, document.createTextNode(` ${label(e)}`)); row.append(l);
+        }
+        g.append(row); host.append(g);
+      }
       box($('grant-purposes'), cat.purposes.map((p) => ({ value: p.purpose, label: `${p.purpose}: ${p.meaning}` })), 'purpose');
+      syncGrant();
       accessReady = true;
     }
     const q = new URLSearchParams({ state: $('grant-state').value });
     if ($('grant-who').value.trim()) q.set('grantee_id', $('grant-who').value.trim());
     const g = await call(`/api/v1/access/grants?${q}`, { reason: 'listing access grants' });
+    if (mine !== accessSeq) return;
     const list = $('grant-list'); list.replaceChildren();
     if (!g.count) { list.append(el('p', 'No grants in this list.')); return; }
     const rows = g.grants.map((x) => [String(x.id), `${x.grantee_type === 'organisation' ? 'Organisation' : 'Person'} ${x.grantee_id}` + (x.label ? ` (${x.label})` : ''),
@@ -341,3 +420,6 @@ $('grant-form').addEventListener('submit', async (ev) => {
     loadAccess();
   } catch (err) { status(err.message, true); }
 });
+
+// An access administrator who is not a data steward starts on the grants tab. Last, so everything it uses is declared.
+if (!isSteward && isAdmin) show('access');

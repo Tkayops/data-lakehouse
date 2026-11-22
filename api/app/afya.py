@@ -45,6 +45,11 @@ def _date(res: dict) -> str | None:
 
 
 def _summary(res: dict) -> str:
+    if res.get("resourceType") == "Encounter":
+        # A visit reads as "Cardiology · finished · Ward 3", not just its status.
+        what = (res.get("serviceType") or {}).get("text") or (res.get("class") or {}).get("display") or "Encounter"
+        where = (((res.get("location") or [{}])[0]).get("location") or {}).get("display")
+        return " \u00b7 ".join(x for x in (what, res.get("status"), where) if x)
     for k in ("code", "type", "medicationCodeableConcept", "class"):
         v = res.get(k)
         if isinstance(v, list):

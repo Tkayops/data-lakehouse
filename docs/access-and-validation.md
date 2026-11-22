@@ -126,11 +126,22 @@ Data stewards only; every call carries a reason (`X-Access-Reason`), is alerted 
 Already in the viewer's **Look up a person** tab (`GET /api/v1/afya/{afya-id}/timeline`, and with the header `X-View: research` for
 the research view). Find a person by Afya ID, national ID, hospital number, SHA number or insurance number, and see:
 
-- the **identified** person and journey as care sees it, and
+- the **identified** person and journey as care sees it (each visit with its clinic and status), and
 - the **de-identified** person and journey exactly as research sees it, with every record research cannot see marked as withheld
   (a patient's refusal or a sensitivity label).
 
+A **Show** filter above the two lists narrows the journey to one kind of record (visits, results, prescriptions, bills) and
+shows how many there are and the dates they span. The reason you type is kept for every tab of the viewer.
+
 Other readers get the level their grants or roles give them, on the same endpoints.
+
+## Tests
+
+| Suite | Command | Covers |
+|---|---|---|
+| Policy | `docker run --rm -v "$PWD/policy:/policy:ro" openpolicyagent/opa:1.22.2 test /policy` | 145 tests, 15 of them for grants |
+| API unit | `pytest api/tests/test_unit.py` | grant matching, expiry, forged grant roles, the FHIR field comparison |
+| API integration | `docker compose --profile core run --rm -e TEST_ADMIN_DSN=postgresql://postgres:<pw>@warehouse:5432/hdw api pytest -q tests/test_access_validation.py` | 15 tests against the live API and database; builds and removes its own test people, needs no demo data |
 
 ## Deploying
 

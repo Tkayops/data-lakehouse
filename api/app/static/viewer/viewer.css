@@ -19,7 +19,7 @@ input, select { font: inherit; color: var(--ink); background: transparent; borde
 button { font: inherit; border-radius: 6px; padding: 8px 14px; border: 2px solid var(--accent); background: var(--tint);
          color: var(--ink); font-weight: 600; cursor: pointer; }
 #signout { padding: 2px 8px; font-size: 12px; border-width: 1px; font-weight: 400; margin-left: 8px; }
-#status { min-height: 1.4em; color: var(--quiet); }
+#status { min-height: 1.4em; color: var(--quiet); position: sticky; top: 0; z-index: 2; background: var(--bg); padding: 6px 0; }
 #status.error { color: var(--gone); }
 main { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 @media (max-width: 760px) { main { grid-template-columns: 1fr; } }
@@ -65,3 +65,11 @@ legend { color: var(--quiet); font-size: 13px; padding: 0 4px; }
 .checks { display: flex; flex-wrap: wrap; gap: 4px 16px; }
 label.check { flex-direction: row; align-items: center; gap: 4px; color: var(--ink); font-size: 14px; }
 p.wide { flex: 1 1 100%; margin: 0; }
+
+#journey-tools { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; margin: 0 0 12px; }
+#journey-tools label { flex-direction: row; align-items: center; gap: 8px; }
+.group { margin: 0 0 10px; }
+.group h5 { margin: 4px 0 4px; font-size: 13px; color: var(--quiet); font-weight: 600; }
+.group .all { font-weight: 600; }
+label.check input:disabled + * , label.check:has(input:disabled) { opacity: .45; }
+.events .kind.tag { text-transform: lowercase; }
