@@ -54,7 +54,19 @@ decision := {
 
 # Reference data.hdw.<key> directly: data.hdw as a whole contains this package
 # (data.hdw.authz), so referencing it would be recursive.
-_role_cfg := data.hdw.roles
+# Access grants (migration 040). The API reads the caller's active grants and passes them as input.grants, a map from
+# "grant:<id>" to a role-shaped config ({"purposes": [...], "levels": {<domain>: <level>}}), and adds the same names to
+# subject.roles. A grant is then decided exactly like a role: its purposes, its level per domain, the scope and
+# consent checks. Only names with the "grant:" prefix count, so a grant can never stand in for a built-in role, and
+# built-in roles win if a name ever clashed. A grant gives no export or identifier-lookup right (those read
+# data.hdw.roles directly) and no clearance or sensitivity: records labelled R or V stay hidden from a grantee.
+_grant_cfg := {name: cfg |
+	some name, cfg in _obj(object.get(_input, "grants", {}))
+	startswith(name, "grant:")
+	is_object(cfg)
+}
+
+_role_cfg := object.union(_grant_cfg, data.hdw.roles)
 
 _level_rank := data.hdw.level_rank
 

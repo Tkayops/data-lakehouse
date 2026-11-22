@@ -3,6 +3,7 @@
   :root { --ink: #ecebe6; --quiet: #a7a59d; --rule: #3a3936; --bg: #1b1b19; --accent: #8db3ec; --tint: #233148; --gone: #e58e7f; }
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }   /* form and main set a display, which would otherwise override the hidden attribute */
 body { margin: 0 auto; max-width: 1180px; padding: 24px 16px 48px; background: var(--bg); color: var(--ink);
        font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
 h1 { font-size: 22px; margin: 0 0 4px; }
@@ -18,7 +19,7 @@ input, select { font: inherit; color: var(--ink); background: transparent; borde
 button { font: inherit; border-radius: 6px; padding: 8px 14px; border: 2px solid var(--accent); background: var(--tint);
          color: var(--ink); font-weight: 600; cursor: pointer; }
 #signout { padding: 2px 8px; font-size: 12px; border-width: 1px; font-weight: 400; margin-left: 8px; }
-#status { min-height: 1.4em; color: var(--quiet); }
+#status { min-height: 1.4em; color: var(--quiet); position: sticky; top: 0; z-index: 2; background: var(--bg); padding: 6px 0; }
 #status.error { color: var(--gone); }
 main { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 @media (max-width: 760px) { main { grid-template-columns: 1fr; } }
@@ -46,3 +47,29 @@ label.inline { display: inline-flex; flex-direction: row; align-items: center; g
 .card dl { grid-template-columns: 110px 1fr; border: 0; margin: 0 0 8px; padding: 0; }
 .card button { font-size: 13px; padding: 5px 10px; }
 .card .different { border-color: var(--rule); background: transparent; font-weight: 400; }
+
+#validate, #access { margin-bottom: 16px; }
+table { width: 100%; border-collapse: collapse; margin: 6px 0 14px; font-size: 14px; }
+th { text-align: left; color: var(--quiet); font-weight: 400; font-size: 13px; border-bottom: 1px solid var(--rule); padding: 5px 8px; }
+td { padding: 5px 8px; border-bottom: 1px solid var(--rule); overflow-wrap: anywhere; vertical-align: top; }
+td.ok { color: var(--quiet); } td.bad { color: var(--gone); font-weight: 600; } td.dim { color: var(--quiet); font-style: italic; }
+h3 { font-size: 16px; margin: 16px 0 6px; } h4 { font-size: 14px; margin: 14px 0 4px; color: var(--quiet); font-weight: 600; }
+.banner { border: 1px solid var(--rule); border-radius: 8px; padding: 10px 14px; margin: 6px 0 12px; }
+.banner.good { border-color: var(--accent); background: var(--tint); }
+.banner.warn { border-color: var(--gone); }
+.banner ul { margin: 6px 0 0; padding-left: 20px; }
+button.small { font-size: 13px; padding: 4px 10px; }
+button.different { border-color: var(--rule); background: transparent; font-weight: 400; }
+fieldset { border: 1px solid var(--rule); border-radius: 6px; padding: 6px 10px 10px; margin: 0; flex: 1 1 100%; min-width: 0; }
+legend { color: var(--quiet); font-size: 13px; padding: 0 4px; }
+.checks { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+label.check { flex-direction: row; align-items: center; gap: 4px; color: var(--ink); font-size: 14px; }
+p.wide { flex: 1 1 100%; margin: 0; }
+
+#journey-tools { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; margin: 0 0 12px; }
+#journey-tools label { flex-direction: row; align-items: center; gap: 8px; }
+.group { margin: 0 0 10px; }
+.group h5 { margin: 4px 0 4px; font-size: 13px; color: var(--quiet); font-weight: 600; }
+.group .all { font-weight: 600; }
+label.check input:disabled + * , label.check:has(input:disabled) { opacity: .45; }
+.events .kind.tag { text-transform: lowercase; }

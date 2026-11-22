@@ -98,6 +98,12 @@
         "description": "Data steward: opens a person's record identified and as research sees it (records viewer); every opening is alerted",
         "composite": false,
         "clientRole": false
+      },
+      {
+        "name": "access_admin",
+        "description": "Access administrator: grants and revokes people's and organisations' access to API endpoints (access grants); has no access to patient data itself",
+        "composite": false,
+        "clientRole": false
       }
     ]
   },
@@ -1248,6 +1254,25 @@
       ],
       "realmRoles": [
         "data_steward"
+      ],
+      "requiredActions": []
+    },
+    {
+      "username": "dev.access_admin",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Dev",
+      "lastName": "Access Admin",
+      "email": "dev.access_admin@hdw.example",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${HDW_DEV_PASSWORD_ACCESS_ADMIN}",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "access_admin"
       ],
       "requiredActions": []
     },

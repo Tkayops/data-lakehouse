@@ -1111,3 +1111,116 @@ test_data_steward_reads_a_record_with_an_alert if {
 	allowed(d, "full")
 	d.alerts == ["steward_access"]
 }
+
+# ---------------------------------------------------------------------------
+# Access grants (migration 040): input.grants, names "grant:<id>", also listed in subject.roles
+# ---------------------------------------------------------------------------
+
+# A person with no built-in role at all, holding one grant.
+grantee(roles, scopes) := {
+	"id": "u-grantee",
+	"roles": roles,
+	"scopes": scopes,
+	"facility_ids": [],
+	"clearance": "N",
+	"sensitivity": [],
+	"org_id": null,
+}
+
+with_grants(r, grants) := object.union(r, {"grants": grants})
+
+grant_deid := {"grant:7": {"purposes": ["HRESCH"], "levels": {"core": "deidentified"}}}
+
+test_grant_alone_gives_its_level if {
+	d := decide(with_grants(search(grantee(["grant:7"], ["user/*.rs"]), "HRESCH", {"kind": "fhir", "type": "Patient", "domains": ["core"]}), grant_deid))
+	allowed(d, "deidentified")
+	"patient_id" in d.mask_tags
+}
+
+test_grant_not_listed_in_roles_does_nothing if {
+	d := decide(with_grants(search(grantee([], ["user/*.rs"]), "HRESCH", {"kind": "fhir", "type": "Patient", "domains": ["core"]}), grant_deid))
+	denied(d)
+}
+
+test_grant_without_matching_input_grants_is_unknown_role if {
+	# A token role named like a grant, with no grant in the input, is not a role.
+	d := decide(search(grantee(["grant:7"], ["user/*.rs"]), "HRESCH", {"kind": "fhir", "type": "Patient", "domains": ["core"]}))
+	denied(d)
+}
+
+test_grant_wrong_purpose_denied if {
+	d := decide(with_grants(search(grantee(["grant:7"], ["user/*.rs"]), "TREAT", {"kind": "fhir", "type": "Patient", "domains": ["core"]}), grant_deid))
+	denied(d)
+}
+
+test_grant_other_domain_denied if {
+	d := decide(with_grants(search(grantee(["grant:7"], ["user/*.rs"]), "HRESCH", {"kind": "fhir", "type": "Encounter", "domains": ["clinical_inpatient"]}), grant_deid))
+	denied(d)
+}
+
+test_grant_still_needs_scope if {
+	d := decide(with_grants(search(grantee(["grant:7"], []), "HRESCH", {"kind": "fhir", "type": "Patient", "domains": ["core"]}), grant_deid))
+	denied(d)
+}
+
+test_grant_full_level_is_identified if {
+	g := {"grant:8": {"purposes": ["HOPERAT"], "levels": {"core": "full"}}}
+	d := decide(with_grants(search(grantee(["grant:8"], ["user/*.rs"]), "HOPERAT", {"kind": "fhir", "type": "Patient", "domains": ["core"]}), g))
+	allowed(d, "full")
+	d.mask_tags == []
+}
+
+test_grant_aggregate_only_reads_mart if {
+	g := {"grant:9": {"purposes": ["HOPERAT"], "levels": {"finance": "aggregate"}}}
+	s := grantee(["grant:9"], ["hdw/mart.read", "hdw/finance.read"])
+	allowed(decide(with_grants(search(s, "HOPERAT", aggregate(["finance"])), g)), "aggregate")
+	denied(decide(with_grants(search(s, "HOPERAT", dataset(["finance"])), g)))
+}
+
+test_grant_cannot_export if {
+	g := {"grant:7": {"purposes": ["HRESCH"], "levels": {"core": "deidentified"}, "export": true}}
+	r := object.union(search(grantee(["grant:7"], ["user/*.rs"]), "HRESCH", {"kind": "fhir", "type": "Patient", "domains": ["core"]}), {"action": "export"})
+	denied(decide(with_grants(r, g)))
+}
+
+test_grant_cannot_look_people_up if {
+	g := {"grant:7": {"purposes": ["HRESCH"], "levels": {"core": "full"}, "lookup": ["*"]}}
+	r := object.union(search(grantee(["grant:7"], ["user/*.rs"]), "HRESCH", {"kind": "fhir", "type": "Patient", "domains": ["core"], "identifier_system": "national-id"}), {"action": "lookup"})
+	denied(decide(with_grants(r, g)))
+}
+
+test_grant_cannot_use_a_built_in_role_name if {
+	# A grant keyed "clinician" is ignored: only "grant:" names are taken from input.grants.
+	g := {"clinician": {"purposes": ["TREAT"], "levels": {"core": "full"}}}
+	d := decide(with_grants(search(grantee(["clinician"], ["user/*.rs"]), "TREAT", {"kind": "fhir", "type": "Patient", "domains": ["core"]}), g))
+	# The built-in clinician role still applies (care_team, needs facility), so this is denied for the missing facility,
+	# not allowed at the grant's "full".
+	denied(d)
+}
+
+test_grant_adds_to_a_built_in_role if {
+	# A clinician with an extra grant for research gets the research level for HRESCH.
+	s := object.union(clinician, {"roles": ["clinician", "grant:7"]})
+	d := decide(with_grants(search(s, "HRESCH", {"kind": "fhir", "type": "Patient", "domains": ["core"]}), grant_deid))
+	allowed(d, "deidentified")
+}
+
+test_grant_consent_level_needs_org_and_permit if {
+	g := {"grant:11": {"purposes": ["TREAT"], "levels": {"core": "consent"}}}
+	no_org := grantee(["grant:11"], ["user/*.rs"])
+	denied(decide(with_grants(search(no_org, "TREAT", {"kind": "fhir", "type": "Patient", "domains": ["core"]}), g)))
+	org := object.union(no_org, {"org_id": "ORG-HIE1"})
+	allowed(decide(with_grants(search(org, "TREAT", {"kind": "fhir", "type": "Patient", "domains": ["core"]}), g)), "consent")
+}
+
+test_grant_does_not_see_labelled_records if {
+	# Grantees have clearance N and no sensitivity tags: a restricted record stays hidden even at "full".
+	g := {"grant:8": {"purposes": ["HOPERAT"], "levels": {"core": "full"}}}
+	res := {"kind": "fhir", "type": "Patient", "domains": ["core"], "patient": "P000001", "labels": {"confidentiality": "R", "sensitivity": []}}
+	denied(decide(with_grants(with_consents(req(grantee(["grant:8"], ["user/*.rs"]), "HOPERAT", res), []), g)))
+}
+
+test_grant_malformed_input_grants_is_ignored if {
+	d := decide(object.union(search(grantee(["grant:7"], ["user/*.rs"]), "HRESCH", {"kind": "fhir", "type": "Patient", "domains": ["core"]}), {"grants": "nonsense"}))
+	denied(d)
+}

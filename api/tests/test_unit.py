@@ -136,3 +136,119 @@ def test_scanned_document_text_only_when_free_text_visible():
     assert len(deid["content"]) == 1 and deid["subject"]["reference"] == "Patient/R1"
     rejected = fhir.map_document_reference({**row, "review_status": "rejected"}, set())
     assert rejected["docStatus"] == "entered-in-error" and len(rejected["content"]) == 1
+
+
+# Access grants (app/access.py) ---------------------------------------------------------------------------------------
+from datetime import datetime, timedelta, timezone
+
+from app import access, validation
+
+NOW = datetime(2026, 11, 20, 12, 0, tzinfo=timezone.utc)
+SUBJ = {"id": "u1", "roles": ["grant:99", "clinician"], "scopes": ["user/Encounter.rs"], "facility_ids": [],
+        "clearance": "N", "sensitivity": [], "org_id": None}
+
+
+def grant(id=7, endpoints=("fhir:Patient",), level="deidentified", purposes=("HRESCH",), days=30):
+    return {"id": id, "endpoints": list(endpoints), "level": level, "purposes": list(purposes),
+            "expires_at": (NOW + timedelta(days=days)).isoformat()}
+
+
+def test_grant_covers_the_endpoint_kinds():
+    assert access.covers(["fhir:Patient"], "fhir", "Patient", ["core"])
+    assert not access.covers(["fhir:Patient"], "fhir", "Encounter", ["clinical_inpatient"])
+    assert access.covers(["fhir:*"], "fhir", "Encounter", ["clinical_inpatient"])
+    assert access.covers(["dataset:core"], "dataset", "core.patient", ["core"])
+    assert not access.covers(["dataset:core"], "dataset", "claims.claim", ["claims"])
+    # a dataset spanning two domains needs both covered
+    assert not access.covers(["dataset:core"], "dataset", "x.y", ["core", "claims"])
+    assert access.covers(["dataset:*"], "dataset", "x.y", ["core", "claims"])
+    assert access.covers(["aggregate"], "aggregate", "mart.kpi", ["finance"])
+    assert not access.covers(["fhir:*", "dataset:*"], "aggregate", "mart.kpi", ["finance"])
+    assert access.covers(["audit"], "audit", "AuditEvent", ["audit"])
+    assert not access.covers(["fhir:*"], "audit", "AuditEvent", ["audit"])
+
+
+def test_apply_grants_adds_a_role_a_config_and_scopes():
+    subj, cfgs, ids = access.apply_grants(SUBJ, [grant()], "fhir", "Patient", ["core"], NOW)
+    assert ids == [7]
+    assert subj["roles"] == ["clinician", "grant:7"]          # the token's own "grant:99" is dropped
+    assert cfgs == {"grant:7": {"purposes": ["HRESCH"], "levels": {"core": "deidentified"}}}
+    assert "user/Patient.rs" in subj["scopes"] and "user/Encounter.rs" in subj["scopes"]
+
+
+def test_apply_grants_skips_expired_and_uncovered_grants():
+    expired = grant(id=1, days=-1)
+    other = grant(id=2, endpoints=("fhir:Claim",))
+    subj, cfgs, ids = access.apply_grants(SUBJ, [expired, other], "fhir", "Patient", ["core"], NOW)
+    assert ids == [] and cfgs == {} and subj["roles"] == ["clinician"] and subj["scopes"] == ["user/Encounter.rs"]
+
+
+def test_apply_grants_strips_forged_grant_roles_even_with_no_grants():
+    subj, cfgs, _ = access.apply_grants(SUBJ, [], "fhir", "Patient", ["core"], NOW)
+    assert subj["roles"] == ["clinician"] and cfgs == {}
+
+
+def test_apply_grants_levels_follow_the_requested_domains():
+    _, cfgs, _ = access.apply_grants(SUBJ, [grant(endpoints=("dataset:*",), level="coded")], "dataset", "x.y",
+                                     ["core", "claims"], NOW)
+    assert cfgs["grant:7"]["levels"] == {"core": "coded", "claims": "coded"}
+
+
+def test_grant_scopes():
+    assert access.scopes_for("fhir", "Patient", ["core"]) == ["user/Patient.rs"]
+    assert access.scopes_for("dataset", "x.y", ["core", "claims"]) == ["hdw/core.read", "hdw/claims.read"]
+    assert access.scopes_for("aggregate", "m", ["finance"]) == ["hdw/mart.read"]
+    assert access.scopes_for("audit", "a", ["audit"]) == ["hdw/audit.read"]
+
+
+def test_principals_are_user_id_username_and_organisation():
+    s = Subject(id="abc", username="dr.x", roles=[], scopes=[], facility_ids=[], clearance="N", sensitivity=[], org_id="ORG-1")
+    assert access.principals(s) == [("user", "abc"), ("user", "dr.x"), ("organisation", "ORG-1")]
+    s2 = Subject(id="same", username="same", roles=[], scopes=[], facility_ids=[], clearance="N", sensitivity=[], org_id=None)
+    assert access.principals(s2) == [("user", "same")]
+
+
+def test_endpoint_catalogue_lists_every_kind():
+    names = access.endpoint_names(["core", "claims", "audit"], ["Patient", "Claim"])
+    assert {"aggregate", "audit", "fhir:*", "dataset:*", "fhir:Patient", "fhir:Claim", "dataset:core", "dataset:claims"} <= set(names)
+    assert "dataset:audit" not in names
+
+
+# Validation (app/validation.py) --------------------------------------------------------------------------------------
+CORE = {"given_name": "Amina", "family_name": "Otieno", "birth_date": date(1990, 4, 2), "sex": "female", "phone": "0700",
+        "email": None, "address_line": "1 Main St", "city": "Nairobi", "home_facility_id": "F001", "national_id_text": "12345678"}
+
+
+def test_fhir_fields_all_match_for_a_faithful_mapping():
+    res = fhir.map_patient({**CORE, "patient_id": "AFY-1", "research_id": "r1"}, set())
+    out = validation.fhir_fields(CORE, res)
+    assert [f["field"] for f in out] == validation.FIELDS
+    assert all(f["status"] == "match" for f in out)
+
+
+def test_fhir_fields_flag_a_difference_and_never_return_the_national_id():
+    res = fhir.map_patient({**CORE, "patient_id": "AFY-1", "research_id": "r1"}, set())
+    res["gender"] = "male"
+    out = {f["field"]: f for f in validation.fhir_fields(CORE, res)}
+    assert out["sex"]["status"] == "differs" and out["sex"]["core"] == "female" and out["sex"]["fhir"] == "male"
+    assert out["national_id"]["core"] is None and out["national_id"]["fhir"] is None and out["national_id"]["hidden"]
+
+
+def test_fhir_fields_a_masked_field_shows_as_missing_in_fhir():
+    res = fhir.map_patient({**CORE, "patient_id": "AFY-1", "research_id": "r1"}, {"name", "birth_date"})
+    out = {f["field"]: f["status"] for f in validation.fhir_fields(CORE, res)}
+    assert out["given_name"] == "missing_in_fhir" and out["family_name"] == "missing_in_fhir"
+    assert out["birth_date"] != "match"      # generalised to the year
+
+
+def test_summary_consistent_and_discrepant():
+    ok_source = [{"system": "ehr", "source_patient_id": "M1", "is_current": True, "differing": []}]
+    layer = [{"field": "sex", "status": "match"}]
+    counts = {"encounter": {"staging": {"ehr": 3}, "core": 3, "fhir": 3}}
+    assert validation.summarise(ok_source, layer, counts)["status"] == "consistent"
+    bad_source = [{"system": "ehr", "source_patient_id": "M1", "is_current": True, "differing": ["phone"]},
+                  {"system": "simbis", "source_patient_id": "S9", "is_current": False, "differing": ["birth_date"]}]
+    counts_bad = {"encounter": {"staging": {"ehr": 3}, "core": 2, "fhir": 1}}
+    s = validation.summarise(bad_source, [{"field": "sex", "status": "differs"}], counts_bad)
+    assert s["status"] == "discrepancies" and s["issue_count"] == 5
+    assert validation.summarise([], layer, {"encounter": {"staging": {}, "core": 0, "fhir": 0}})["status"] == "discrepancies"
