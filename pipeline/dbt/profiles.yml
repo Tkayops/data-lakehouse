@@ -10,5 +10,5 @@ hdw:
       dbname: hdw
       schema: build
       role: hdw_owner
-      threads: 4
+      threads: "{{ env_var('DBT_THREADS', '4') | as_number }}"
     prod: *warehouse

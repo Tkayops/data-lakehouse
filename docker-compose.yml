@@ -37,7 +37,9 @@ services:
       AWS_SECRET_ACCESS_KEY: ${HDW_S3_SECRET_KEY:?}
       AWS_DEFAULT_REGION: us-east-1
     command: >-
-      postgres -c shared_preload_libraries=pg_stat_statements,pgaudit -c shared_buffers=256MB -c work_mem=16MB
+      postgres -c shared_preload_libraries=pg_stat_statements,pgaudit -c shared_buffers=${HDW_PG_SHARED_BUFFERS:-256MB} -c work_mem=${HDW_PG_WORK_MEM:-16MB}
+               -c maintenance_work_mem=${HDW_PG_MAINT_MEM:-64MB} -c effective_cache_size=${HDW_PG_CACHE_SIZE:-4GB}
+               -c max_parallel_workers_per_gather=${HDW_PG_PARALLEL:-2} -c max_wal_size=${HDW_PG_MAX_WAL:-1GB}
                -c pgaudit.log=none -c pgaudit.log_relation=on -c pgaudit.log_parameter=off
                -c "log_line_prefix=%m [%p] user=%u db=%d app=%a client=%h "
                -c max_connections=80 -c log_min_duration_statement=1000 -c jit=off -c hba_file=/etc/hdw/pg_hba.conf
@@ -369,6 +371,7 @@ services:
       DBT_HOST: warehouse
       DBT_USER: hdw_dbt
       DBT_PASSWORD: ${HDW_DBT_PASSWORD}
+      DBT_THREADS: ${HDW_DBT_THREADS:-4}   # models built in parallel; raise on a bigger server
       PGOPTIONS: "-c hdw.column_key=${HDW_COLUMN_KEY:-}"   # dbt encrypts national IDs (migration 022)
     volumes: ["./pipeline/dbt:/dbt"]
     restart: "no"
