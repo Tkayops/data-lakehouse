@@ -87,8 +87,8 @@ if [ ! -f "$DEV_USERS" ]; then
   } > "$DEV_USERS"
   echo "wrote $DEV_USERS"
 fi
-# One test user per role; a role added since (data_steward) gets its user appended, existing passwords never change.
-for role in clinician claims_officer finance_analyst sales_analyst procurement_officer executive data_scientist partner auditor data_engineer data_steward; do
+# One test user per role; a role added since (data_steward, access_admin) gets its user appended, existing passwords never change.
+for role in clinician claims_officer finance_analyst sales_analyst procurement_officer executive data_scientist partner auditor data_engineer data_steward access_admin; do
   upper=$(echo "$role" | tr '[:lower:]' '[:upper:]')
   if ! grep -q "^HDW_DEV_PASSWORD_${upper}=" "$DEV_USERS"; then
     printf 'HDW_DEV_USER_%s=dev.%s\nHDW_DEV_PASSWORD_%s=%s\n' "$upper" "$role" "$upper" "$(gen)" >> "$DEV_USERS"

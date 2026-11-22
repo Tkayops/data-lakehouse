@@ -22,7 +22,7 @@ from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import FileResponse, JSONResponse, Response
 
-from . import afya, bulk, fhir
+from . import access, afya, bulk, fhir, validation
 from .audit import AuditLog
 from .auth import Authenticator, Subject
 from .config import settings
@@ -46,6 +46,7 @@ class Ctx:
     client_ip: str | None
     method: str
     path: str
+    use_grants: bool = True   # False for the steward's research view, which must show exactly what research sees
 
 
 class Denied(ApiError):
@@ -133,6 +134,11 @@ async def authorize(request: Request, ctx: Ctx, *, kind: str, rtype: str, domain
                     patient: str | None = None, labels: dict | None = None, extra: dict | None = None) -> dict:
     resource = {"kind": kind, "type": rtype, "domains": domains, **(extra or {})}
     inp = {"subject": ctx.subject.for_policy(), "action": action, "purpose": ctx.purpose, "resource": resource}
+    # Access grants (app/access.py): the grants that cover this endpoint go to OPA beside the token's roles.
+    grants = await access.load_grants(request, ctx.subject, settings().grant_cache_ttl_s) if ctx.use_grants else []
+    inp["subject"], grant_cfg, _ = access.apply_grants(inp["subject"], grants, kind, rtype, domains)
+    if grant_cfg:
+        inp["grants"] = grant_cfg
     if patient:
         resource["patient"] = patient
         inp["consents"] = await request.app.state.db.consents(patient, request.app.state.cache)
@@ -206,6 +212,12 @@ async def metadata(request: Request):
 # Afya ID: identifier search, the whole record, the timeline, the research view (app/afya.py) ------------
 afya.register(app, context=context, authorize=authorize, audit=audit, respond=respond, Denied=Denied,
               encode_cursor=encode_cursor, decode_cursor=decode_cursor, next_url=next_url)
+
+
+# Access grants and patient data validation (app/access.py, app/validation.py; migration 040) -----------------
+access.register(app, context=context, audit=audit, respond=respond, Denied=Denied,
+                grant_ttl=settings().grant_cache_ttl_s)
+validation.register(app, context=context, authorize=authorize, audit=audit, respond=respond, Denied=Denied)
 
 
 # FHIR Bulk Data export -----------------------------------------------------------------------------

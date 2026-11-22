@@ -92,7 +92,7 @@ def register(app, *, context, authorize, audit, respond, Denied, encode_cursor, 
         await authorize(request, ctx, kind="fhir", rtype="Patient", domains=["core"], action="read", patient=afya_id)
         research = Subject(id=ctx.subject.id, username=ctx.subject.username, roles=["data_scientist"],
                            scopes=["user/*.rs", "hdw/*.read"], facility_ids=[], clearance="N", sensitivity=[], org_id=None)
-        return replace(ctx, subject=research, purpose="HRESCH")
+        return replace(ctx, subject=research, purpose="HRESCH", use_grants=False)
 
     async def everything(request: Request, ctx, afya_id: str, types: list[str], since: str | None,
                          start: int, after: str | None, limit: int):

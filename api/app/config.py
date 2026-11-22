@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     oidc_audience: str = "hdw-api"
     statement_timeout_ms: int = 30_000
     consent_cache_ttl_s: int = 60
+    grant_cache_ttl_s: int = 10             # access grants (migration 040): a revoke elsewhere takes effect within this
     kpi_cache_ttl_s: int = 60
     catalogue_refresh_s: int = 300
     # Readmission risk (app/prediction.py). MLflow credentials come from MLFLOW_TRACKING_USERNAME/PASSWORD.
