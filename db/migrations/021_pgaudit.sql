@@ -14,6 +14,14 @@ ALTER ROLE hdw_ml SET pgaudit.log = 'read';
 -- The auditor login reads the audit trail: those reads are audited too.
 ALTER ROLE hdw_auditor SET pgaudit.log = 'read';
 -- dbt and the migrations: schema and permission changes (not the row-level writes of every publish).
+-- hdw_dbt is normally created by db/migrate.sh after the migrations, so on a fresh database it does not exist yet.
+-- Create it here if missing (same definition as migrate.sh, which sets its password afterwards).
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'hdw_dbt') THEN
+    CREATE ROLE hdw_dbt LOGIN IN ROLE hdw_owner;
+  END IF;
+END $$;
 ALTER ROLE hdw_dbt SET pgaudit.log = 'ddl, role';
 -- The dashboards' login: what was queried.
 ALTER ROLE hdw_bi SET pgaudit.log = 'read';
