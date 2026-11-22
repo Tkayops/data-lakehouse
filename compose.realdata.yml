@@ -30,7 +30,7 @@ services:
       - "${HDW_BIND_ADDR:-127.0.0.1}:5443:5443"   # MLflow
       - "${HDW_BIND_ADDR:-127.0.0.1}:8483:8483"   # Airflow
     mem_limit: 64m
-    networks: [hdw]
+    networks: [hdw, hdw-ml]   # hdw-ml: JupyterHub lives only on the workbench network, so the proxy must join it
 
   api:
     ports: !reset []
