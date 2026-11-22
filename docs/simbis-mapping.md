@@ -52,7 +52,7 @@ These unlock multiple domains; build them before (or with) the domains that need
 | `clinical_*.observation` (vitals) | `ip_vitalio`, `dc_vitalio`, `master_iptriage` | one Observation per vital; fixed LOINC per vital | 6 ✅ |
 | `pharmacy.medication`, `.medication_ingredient` | `master_medicine`, `master_medicinetype`, `master_manufacturerpharmacy`, `master_itempharmacy` | **drug crosswalk**; ingredients | 7 ✅ |
 | `pharmacy.medication_request`, `.medication_dispense` | `ipmedicine_prescription`, dispenses, `billing_pharmacy` | link to medication + encounter; dose/frequency parse | 7 ✅ |
-| `finance.charge_item`, `.invoice`, `.payment` | `billing_lab`, `billing_radiology`, `billing_ip*`, `billing_pharmacy`, `adhoc_creditnote` | one charge model across services; credit notes as negatives | 8 ✅ |
+| `finance.charge_item`, `.invoice`, `.payment` | `billing_paynow`, `billing_paylater` (headers; `billing_*` line tables deferred), `adhoc_creditnote` | one charge model across services; credit notes as negatives | 8 ✅ |
 | `finance.gl_entry`, `.budget` | `finance_ledger_mapping`, `budgetentry`, `budget_data`, `accumulateddepreciation` | account map; period normalise | 8 ✅ |
 | `claims.coverage`, `.claim`, `.claim_line`, `.preauthorization` | `member_insurance`, `ip_nhifprocessing`, `lab_sha_ffs`, `master_insurancecompany`, visit-level `savannah_authid`/`eclaim_id` | **payer crosswalk**; SHA vs private; preauth from auth fields | 9 ✅ |
 | `operations.asset` | `assets_register`, `asset_information`, `assets_depreciation`, `master_assetcategory` | asset register; depreciation | 10 ✅ |

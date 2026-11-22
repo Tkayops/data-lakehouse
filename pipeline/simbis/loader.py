@@ -418,21 +418,20 @@ JOBS = {
         "columns": ["rx_key", "patientcode", "visitcode", "itemcode", "dosage_text", "quantity", "duration_days",
                     "prescribed_at", "status", "location_code", "updated_at"],
         "map": map_rx, "noun": "prescriptions"},
-    "bills_lab": {
-        "select": "SELECT billnumber, patientcode, billdate, grandtotal, paymentmode, locationcode FROM billing_lab",
+    # Real billing headers. (billing_lab/_radiology/_pharmacy hold only zero-value per-department stubs, one per
+    # outpatient bill number, so they are not loaded; their line items are a later slice.)
+    "bills_paynow": {
+        "select": "SELECT billno AS billnumber, patientcode, billdate, totalamount AS grandtotal, "
+                  "transactionmode AS paymentmode, locationcode FROM billing_paynow",
         "since_col": "billdate", "target": "staging.simbis_bill", "key": "bill_key",
         "columns": ["bill_key", "source", "billnumber", "patientcode", "billdate", "grandtotal", "payment_mode", "location_code", "updated_at"],
-        "map": map_bill("lab"), "noun": "lab bills"},
-    "bills_radiology": {
-        "select": "SELECT billnumber, patientcode, billdate, grandtotal, paymentmode, locationcode FROM billing_radiology",
+        "map": map_bill("paynow"), "noun": "cash bills"},
+    "bills_paylater": {
+        "select": "SELECT billno AS billnumber, patientcode, billdate, totalamount AS grandtotal, "
+                  "'credit' AS paymentmode, locationcode FROM billing_paylater",
         "since_col": "billdate", "target": "staging.simbis_bill", "key": "bill_key",
         "columns": ["bill_key", "source", "billnumber", "patientcode", "billdate", "grandtotal", "payment_mode", "location_code", "updated_at"],
-        "map": map_bill("radiology"), "noun": "radiology bills"},
-    "bills_pharmacy": {
-        "select": "SELECT billnumber, patientcode, billdate, grandtotal, paymentmode, locationcode FROM billing_pharmacy",
-        "since_col": "billdate", "target": "staging.simbis_bill", "key": "bill_key",
-        "columns": ["bill_key", "source", "billnumber", "patientcode", "billdate", "grandtotal", "payment_mode", "location_code", "updated_at"],
-        "map": map_bill("pharmacy"), "noun": "pharmacy bills"},
+        "map": map_bill("paylater"), "noun": "credit/insurance bills"},
     "claims_nhif": {
         "select": "SELECT auto_number, patientcode, patientvisitcode, nhifpostingdate, nhifclaim, paymentstatus, locationcode FROM ip_nhifprocessing",
         "since_col": "nhifpostingdate", "target": "staging.simbis_ip_nhifprocessing", "key": "claim_key",
