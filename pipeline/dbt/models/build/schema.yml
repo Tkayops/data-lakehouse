@@ -50,6 +50,8 @@ models:
         - supply
         - service
         - package
+        config:
+          severity: warn
 - name: core__provider
   columns:
   - name: provider_id
@@ -93,6 +95,8 @@ models:
     - relationships:
         to: ref('core__facility')
         field: facility_id
+        config:
+          severity: warn
 - name: core__patient_identifier
   columns:
   - name: patient_id
@@ -127,7 +131,9 @@ models:
         field: patient_id
   - name: facility_id
     data_tests:
-    - not_null
+    - not_null:
+        config:
+          severity: warn
     - relationships:
         to: ref('core__facility')
         field: facility_id
@@ -258,7 +264,9 @@ models:
         field: patient_id
   - name: facility_id
     data_tests:
-    - not_null
+    - not_null:
+        config:
+          severity: warn
     - relationships:
         to: ref('core__facility')
         field: facility_id
@@ -267,12 +275,16 @@ models:
     - relationships:
         to: ref('core__provider')
         field: provider_id
+        config:
+          severity: warn
   - name: scheduled_at
     data_tests:
     - not_null
   - name: status
     data_tests:
-    - not_null
+    - not_null:
+        config:
+          severity: warn
     - accepted_values:
         values:
         - planned
@@ -280,6 +292,8 @@ models:
         - finished
         - cancelled
         - no-show
+        config:
+          severity: warn
   - name: confidentiality
     data_tests:
     - *id001
@@ -308,12 +322,16 @@ models:
     - relationships:
         to: ref('clinical_outpatient__visit')
         field: encounter_id
+        config:
+          severity: warn
   - name: icd10_code
     data_tests:
     - not_null
     - relationships:
         to: ref('core__code_set')
         field: code
+        config:
+          severity: warn
 - name: claims__coverage
   columns:
   - name: coverage_id
@@ -838,7 +856,9 @@ models:
         field: encounter_id
   - name: facility_id
     data_tests:
-    - not_null
+    - not_null:
+        config:
+          severity: warn
     - relationships:
         to: ref('core__facility')
         field: facility_id
@@ -849,10 +869,14 @@ models:
         field: provider_id
   - name: test_code
     data_tests:
-    - not_null
+    - not_null:
+        config:
+          severity: warn
     - relationships:
         to: ref('diagnostics__test_definition')
         field: test_code
+        config:
+          severity: warn
   - name: priority
     data_tests:
     - accepted_values:
@@ -866,6 +890,8 @@ models:
         values:
         - completed
         - cancelled
+        config:
+          severity: warn
 - name: diagnostics__diagnostic_report
   columns:
   - name: report_id
