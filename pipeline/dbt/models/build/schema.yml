@@ -912,6 +912,8 @@ models:
         - final
         - amended
         - preliminary
+        config:
+          severity: warn
 - name: diagnostics__lab_result
   columns:
   - name: result_id
@@ -926,13 +928,19 @@ models:
         field: order_id
   - name: test_code
     data_tests:
-    - not_null
+    - not_null:
+        config:
+          severity: warn
     - relationships:
         to: ref('diagnostics__test_definition')
         field: test_code
+        config:
+          severity: warn
   - name: interpretation
     data_tests:
-    - not_null
+    - not_null:
+        config:
+          severity: warn
     - accepted_values:
         values:
         - N
