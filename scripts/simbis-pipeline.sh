@@ -4,7 +4,8 @@
 # Each step logs to ~/simbis_pipeline.log and the state to ~/simbis_pipeline.status. Steps that already finished
 # are skipped on a re-run (delete ~/simbis_pipeline.done.d/<step> to force one again).
 #
-#   scripts/simbis-pipeline.sh start [--restore /path/dump.sql[.gz]] [--since YYYY-MM-DD]
+#   scripts/simbis-pipeline.sh start [--restore /path/dump.sql[.gz]] [--since YYYY-MM-DD] [--dbt-only]
+#                                    --dbt-only skips restore/load/cache-warm (staging is already loaded)
 #   scripts/simbis-pipeline.sh status        what step it is on, and the last log lines
 #   scripts/simbis-pipeline.sh log           follow the log (Ctrl+C leaves it running)
 #   scripts/simbis-pipeline.sh stop          stop it
@@ -27,9 +28,11 @@ step() {  # step NAME CMD...   (skips if done, stops the pipeline on failure)
 
 run() {
   mkdir -p "$DONE"; : > "$STATUS"
-  local restore="" since=""
-  while [ $# -gt 0 ]; do case "$1" in --restore) restore="$2"; shift 2;; --since) since="$2"; shift 2;; *) shift;; esac; done
+  [ -s "$LOG" ] && mv "$LOG" "$LOG.$(date +%Y%m%d-%H%M%S)"   # keep the previous run's log, start a clean one
+  local restore="" since="" dbt_only=0
+  while [ $# -gt 0 ]; do case "$1" in --restore) restore="$2"; shift 2;; --since) since="$2"; shift 2;; --dbt-only) dbt_only=1; shift;; *) shift;; esac; done
   say "pipeline started (restore=${restore:-none} since=${since:-all})"
+  if [ "$dbt_only" = 0 ]; then
   [ -n "$restore" ] && step restore D scripts/simbis-load.sh restore "$restore"
   step build_loader  D docker compose --profile core --profile simbis build simbis-load
   step check         D docker compose --profile core --profile simbis run --rm simbis-load --check
@@ -37,6 +40,7 @@ run() {
   rm -f "$DONE/load"
   step load          D docker compose --profile core --profile simbis run --rm simbis-load ${since:+--since "$since"}
   step warm_cache    D scripts/warm-sealed-cache.sh 6 200
+  fi
   rm -f "$DONE/dbt"
   step dbt           D docker compose --profile core --profile tools run --rm dbt build
   state "DONE: all steps finished"
