@@ -58,6 +58,9 @@ services:
       # TLS: scripts/make-certs.sh writes certs/server; the start-up wrapper turns TLS on when it is there.
       - ./certs/server:/tls:ro
     healthcheck: { test: ["CMD-SHELL", "pg_isready -U postgres -d hdw"], <<: *pg-health }
+    # Parallel query workers share memory through /dev/shm, which Docker caps at 64 MB by default ('could not resize
+    # shared memory segment ... No space left on device'). Raise it when raising HDW_PG_PARALLEL / HDW_PG_WORK_MEM.
+    shm_size: ${HDW_PG_SHM_SIZE:-256m}
     networks: [hdw, hdw-ml]   # hdw-ml: notebooks and training jobs, as hdw_ml
 
   warehouse-replica:
