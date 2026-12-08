@@ -92,4 +92,4 @@ Every dbt run now records, before publishing, one row per validation rule (dbt t
 counts. Superset shows them as **Pipeline and Validation** (`/superset/dashboard/hdw-pipeline/`, Admin only) from four
 `mart.pipeline_*` views: rules passed / failed / warned, results per run, every rule and its status, rows in per table,
 and what was held back. The dashboard fills after the next `dbt build`; on the server run
-`scripts/realdata.sh migrate`, then re-run the pipeline, then restart Superset (it rebuilds dashboards on start).
+`scripts/realdata.sh --profile core run --rm migrate`, then re-run the pipeline, then restart Superset (it rebuilds dashboards on start).
