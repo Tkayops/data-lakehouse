@@ -1,9 +1,14 @@
 {# on-run-end hooks that feed the pipeline dashboard (migration 046). They only write counts and rule names. #}
 {% macro _q(v) %}{{ 'null' if v is none else "'" ~ (v | string | replace("'", "''")) ~ "'" }}{% endmacro %}
 
+{# Recording is skipped when migration 046 is not applied (or var record_validation is false), so it can never break a run. #}
+{% macro _recording_on() %}
+  {{ return(var('record_validation', true) and adapter.get_relation(database=target.database, schema='audit', identifier='validation_result') is not none) }}
+{% endmacro %}
+
 {# Runs BEFORE publish_if_clean: one row per test and per built model, the build row counts, and live counts before publishing. #}
 {% macro record_run(results) %}
-  {% if not execute %}{{ return('select 1') }}{% endif %}
+  {% if not execute or not _recording_on() %}{{ return('select 1') }}{% endif %}
   {% set rows = [] %}
     {% for r in results %}
     {% if r.node.resource_type == 'test' %}
@@ -34,12 +39,12 @@
     select '{{ invocation_id }}', t, b, l from ({{ counts | join(' union all ') }}) c(t, b, l);
     {% endif %}
   {% endset %}
-  {{ return(sql) }}
+  {{ return("do $rec$ begin " ~ sql ~ " exception when others then raise warning 'pipeline dashboard: not recorded (%)', sqlerrm; end $rec$") }}
 {% endmacro %}
 
 {# Runs AFTER publish_if_clean: refresh the live counts and mark which tables were published (live now equals build). #}
 {% macro record_published() %}
-  {% if not execute %}{{ return('select 1') }}{% endif %}
+  {% if not execute or not _recording_on() %}{{ return('select 1') }}{% endif %}
   {% set sql %}
     {% for t in var('publish_order') %}
     update audit.table_count set live_rows = (select count(*) from {{ t }}),
@@ -47,5 +52,5 @@
      where invocation_id = '{{ invocation_id }}' and table_name = '{{ t }}';
     {% endfor %}
   {% endset %}
-  {{ return(sql) }}
+  {{ return("do $rec$ begin " ~ sql ~ " exception when others then raise warning 'pipeline dashboard: not recorded (%)', sqlerrm; end $rec$") }}
 {% endmacro %}
