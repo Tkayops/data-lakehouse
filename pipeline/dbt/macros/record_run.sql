@@ -15,9 +15,10 @@
       {% set attached = r.node.attached_node.split('.')[-1] if r.node.attached_node else none %}
       {% set st = 'warn' if r.status == 'warn' else r.status %}
       {% do rows.append("('rule'," ~ _q(r.node.name) ~ "," ~ _q(r.node.test_metadata.name if r.node.test_metadata else 'custom') ~ ","
-                        ~ _q(attached) ~ "," ~ _q(st) ~ "," ~ ((r.failures or 0) | int) ~ "," ~ _q((r.message or '')[:300]) ~ ")") %}
+                        ~ _q(attached) ~ "," ~ _q(st) ~ "," ~ ((r.failures or 0) | int) ~ "," ~ _q((r.message or '')[:300]) ~ ","
+                        ~ _q(r.node.config.severity | lower) ~ "," ~ _q(r.node.column_name) ~ ")") %}
     {% elif r.node.resource_type == 'model' %}
-      {% do rows.append("('build'," ~ _q(r.node.name) ~ ",null," ~ _q(r.node.name) ~ "," ~ _q(r.status) ~ ",0," ~ _q((r.message or '')[:300]) ~ ")") %}
+      {% do rows.append("('build'," ~ _q(r.node.name) ~ ",null," ~ _q(r.node.name) ~ "," ~ _q(r.status) ~ ",0," ~ _q((r.message or '')[:300]) ~ ",null,null)") %}
     {% endif %}
   {% endfor %}
   {% if rows | length == 0 %}{{ return('select 1') }}{% endif %}
@@ -28,8 +29,8 @@
     {% do counts.append("select " ~ _q(t) ~ "::text, (select count(*) from build." ~ (t | replace('.', '__')) ~ "), (select count(*) from " ~ t ~ ")") %}
   {% endfor %}
   {% set sql %}
-    insert into audit.validation_result (invocation_id, kind, rule, rule_type, target, status, failing_rows, message)
-    select '{{ invocation_id }}', * from (values {{ rows | join(',\n') }}) v(kind, rule, rule_type, target, status, failing_rows, message);
+    insert into audit.validation_result (invocation_id, kind, rule, rule_type, target, status, failing_rows, message, severity, column_name)
+    select '{{ invocation_id }}', * from (values {{ rows | join(',\n') }}) v(kind, rule, rule_type, target, status, failing_rows, message, severity, column_name);
     {% if has_held %}
     insert into audit.validation_result (invocation_id, kind, rule, rule_type, target, status, failing_rows, message)
     select '{{ invocation_id }}', 'held_back', reason, null, 'simbis', 'info', source_rows, null from build.simbis__held_back;

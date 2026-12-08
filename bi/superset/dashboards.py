@@ -39,6 +39,7 @@ VIEWS = {
     "pipeline_validation_history": ("run_at", ["pipeline"]),
     "pipeline_ingest": ("run_at", ["pipeline"]),
     "pipeline_held_back": ("run_at", ["pipeline"]),
+    "pipeline_qa_audit": ("run_at", ["pipeline"]),
 }
 # Domains each Superset role's Keycloak role can read at some level (policy/hdw/data.json).
 ROLE_DOMAINS = {
@@ -243,8 +244,13 @@ PIPELINE = [
      raw_table(["table_name", "build_rows", "live_rows", "published", "run_at"], "build_rows", limit=60), 6),
     ("p_held", "pipeline_held_back", "Source rows held back or placed on a placeholder",
      raw_table(["reason", "source_rows"], "source_rows", limit=20), 6),
-    ("p_rules", "pipeline_validation_latest", "Every validation rule and its result (latest run)",
-     raw_table(["target", "rule_type", "rule", "status", "failing_rows"], "target", [RULES_ONLY], 400), 12),
+    ("p_outcome", "pipeline_qa_audit", "QA audit: rules by outcome",
+     series("echarts_timeseries_bar", [metric("COUNT(*)", "Rules")], x="outcome", filters=[]), 6),
+    ("p_warnonly", "pipeline_qa_audit", "Failing rules that are warnings only (did not block publish)",
+     raw_table(["table_name", "column_name", "rule_type", "failing_rows", "message"], "failing_rows",
+               [where("outcome LIKE 'FAILED, WARNING%'")], 50), 6),
+    ("p_rules", "pipeline_qa_audit", "QA audit: every rule, its severity and outcome (latest run)",
+     raw_table(["table_name", "column_name", "rule_type", "severity", "outcome", "failing_rows"], "table_name", (), 500), 12),
 ]
 
 NOTE = ("**De-identified aggregates.** Figures come from the `mart` views; counts under 5 are hidden. "
@@ -252,7 +258,7 @@ NOTE = ("**De-identified aggregates.** Figures come from the `mart` views; count
 
 DASHBOARDS = [  # (slug, title, charts, rows)
     ("hdw-pipeline", "Pipeline and Validation", PIPELINE,
-     [["note"], ["p_pass", "p_fail", "p_warn", "p_rows"], ["p_status", "p_hist"], ["p_failing"], ["p_ingest", "p_held"], ["p_rules"]]),
+     [["note"], ["p_pass", "p_fail", "p_warn", "p_rows"], ["p_status", "p_hist"], ["p_failing"], ["p_outcome", "p_warnonly"], ["p_ingest", "p_held"], ["p_rules"]]),
     ("hdw-overview", "Health Overview", OVERVIEW,
      [["note"], ["adm", "deny", "net", "sales"], ["adm_line", "los"], ["noshow", "payer"], ["pnl", "cat"], ["spend", "vendors"]]),
     ("hdw-costs-insurance", "Costs and Insurance", COSTS,
