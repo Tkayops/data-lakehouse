@@ -102,4 +102,6 @@ on-run-start:
   - "{{ 'select mpi.sync()' if execute and 'model.hdw.core__patient_identifier' in selected_resources else 'select 1' }}"
 
 on-run-end:
+  - "{{ record_run(results) }}"
   - "{{ publish_if_clean(results) }}"
+  - "{{ record_published() }}"

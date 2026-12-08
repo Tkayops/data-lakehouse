@@ -34,6 +34,11 @@ VIEWS = {
     "operations_assets": (None, ["operations"]),
     "operations_staffing_monthly": ("month", ["operations"]),
     "operations_utilities_monthly": ("month", ["operations"]),
+    # Pipeline monitoring (migration 046): counts and rule names only. No role domain lists "pipeline", so only Admin sees it.
+    "pipeline_validation_latest": ("run_at", ["pipeline"]),
+    "pipeline_validation_history": ("run_at", ["pipeline"]),
+    "pipeline_ingest": ("run_at", ["pipeline"]),
+    "pipeline_held_back": ("run_at", ["pipeline"]),
 }
 # Domains each Superset role's Keycloak role can read at some level (policy/hdw/data.json).
 ROLE_DOMAINS = {
@@ -209,10 +214,45 @@ OPERATIONS = [
            metric("SUM(maintenance_cost_last_12_months)", "Maintenance cost"), (), 20), 12),
 ]
 
+
+RULES_ONLY = where("kind = 'rule'")
+
+
+def count_rule(label, status, sub):
+    return big_number(label, f"SUM(CASE WHEN status = '{status}' THEN 1 ELSE 0 END)", sub, filters=(RULES_ONLY,))
+
+
+def raw_table(columns, order_by, filters=(), limit=50):
+    return {"viz_type": "table", "query_mode": "raw", "all_columns": columns, "order_by_cols": [json.dumps([order_by, False])],
+            "row_limit": limit, "adhoc_filters": list(filters), "time_range": "No filter"}
+
+
+PIPELINE = [
+    ("p_pass", "pipeline_validation_latest", "Rules passed", count_rule("Passed", "pass", "latest run"), 3),
+    ("p_fail", "pipeline_validation_latest", "Rules failed", count_rule("Failed", "fail", "latest run"), 3),
+    ("p_warn", "pipeline_validation_latest", "Rules with warnings", count_rule("Warnings", "warn", "latest run"), 3),
+    ("p_rows", "pipeline_ingest", "Rows built into the warehouse", big_number("Rows", "SUM(build_rows)", "all tables, latest run", filters=()), 3),
+    ("p_status", "pipeline_validation_latest", "Rule results by type",
+     series("echarts_timeseries_bar", [metric("COUNT(*)", "Rules")], ["status"], x="rule_type", stack=True, filters=[RULES_ONLY]), 6),
+    ("p_hist", "pipeline_validation_history", "Passed, failed and warned per run",
+     raw_table(["run_at", "rules", "passed", "failed", "warned", "errored", "tables_built"], "run_at", limit=15), 6),
+    ("p_failing", "pipeline_validation_latest", "Rules that failed or warned (latest run)",
+     raw_table(["rule", "target", "rule_type", "status", "failing_rows", "message"], "failing_rows",
+               [where("kind = 'rule' AND status <> 'pass'")], 50), 12),
+    ("p_ingest", "pipeline_ingest", "Rows that came in, per table",
+     raw_table(["table_name", "build_rows", "live_rows", "published", "run_at"], "build_rows", limit=60), 6),
+    ("p_held", "pipeline_held_back", "Source rows held back or placed on a placeholder",
+     raw_table(["reason", "source_rows"], "source_rows", limit=20), 6),
+    ("p_rules", "pipeline_validation_latest", "Every validation rule and its result (latest run)",
+     raw_table(["target", "rule_type", "rule", "status", "failing_rows"], "target", [RULES_ONLY], 400), 12),
+]
+
 NOTE = ("**De-identified aggregates.** Figures come from the `mart` views; counts under 5 are hidden. "
         "Row-level detail is available only through the Data API, subject to policy and audit.")
 
 DASHBOARDS = [  # (slug, title, charts, rows)
+    ("hdw-pipeline", "Pipeline and Validation", PIPELINE,
+     [["note"], ["p_pass", "p_fail", "p_warn", "p_rows"], ["p_status", "p_hist"], ["p_failing"], ["p_ingest", "p_held"], ["p_rules"]]),
     ("hdw-overview", "Health Overview", OVERVIEW,
      [["note"], ["adm", "deny", "net", "sales"], ["adm_line", "los"], ["noshow", "payer"], ["pnl", "cat"], ["spend", "vendors"]]),
     ("hdw-costs-insurance", "Costs and Insurance", COSTS,
@@ -225,7 +265,7 @@ DASHBOARDS = [  # (slug, title, charts, rows)
      [["note"], ["util_cost", "shift_fill", "overdue"], ["util_line", "staff_line"], ["assets"]]),
 ]
 # Health Overview stays with the roles it always had.
-DASHBOARD_ROLES = {"hdw-overview": ["hdw_executive", "hdw_finance"]}
+DASHBOARD_ROLES = {"hdw-overview": ["hdw_executive", "hdw_finance"], "hdw-pipeline": []}
 
 with app.app_context():
     from superset import db, security_manager

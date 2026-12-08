@@ -18,6 +18,18 @@ with app.app_context():
         for s in d.slices:
             total += 1
             p = json.loads(s.params)
+            if p.get("query_mode") == "raw":  # a plain table of columns: just read it
+                try:
+                    r = s.datasource.query({"columns": p["all_columns"], "groupby": [], "metrics": [], "is_timeseries": False,
+                                            "row_limit": 5, "filter": [], "extras": {}, "granularity": None,
+                                            "from_dttm": None, "to_dttm": None, "orderby": []})
+                    n = 0 if r.df is None else len(r.df)
+                    status = "ERROR" if r.error_message else ("EMPTY" if n == 0 else "ok")
+                except Exception as e:
+                    n, status, r = 0, "ERROR", type("R", (), {"error_message": str(e)})()
+                bad += status != "ok"
+                print(f"{status:5} {d.dashboard_title[:20]:20} {s.slice_name[:55]:55} rows={n} {r.error_message or ''}"[:260])
+                continue
             metrics = p.get("metrics") or [p["metric"]]
             cols = list(p.get("groupby") or [])
             if p.get("x_axis"):
