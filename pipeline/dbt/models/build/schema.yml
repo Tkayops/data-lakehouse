@@ -95,8 +95,6 @@ models:
     - relationships:
         to: ref('core__facility')
         field: facility_id
-        config:
-          severity: warn
 - name: core__patient_identifier
   columns:
   - name: patient_id
@@ -131,9 +129,7 @@ models:
         field: patient_id
   - name: facility_id
     data_tests:
-    - not_null:
-        config:
-          severity: warn
+    - not_null
     - relationships:
         to: ref('core__facility')
         field: facility_id
@@ -264,9 +260,7 @@ models:
         field: patient_id
   - name: facility_id
     data_tests:
-    - not_null:
-        config:
-          severity: warn
+    - not_null
     - relationships:
         to: ref('core__facility')
         field: facility_id
@@ -282,9 +276,7 @@ models:
     - not_null
   - name: status
     data_tests:
-    - not_null:
-        config:
-          severity: warn
+    - not_null
     - accepted_values:
         values:
         - planned
@@ -292,8 +284,6 @@ models:
         - finished
         - cancelled
         - no-show
-        config:
-          severity: warn
   - name: confidentiality
     data_tests:
     - *id001
@@ -856,9 +846,7 @@ models:
         field: encounter_id
   - name: facility_id
     data_tests:
-    - not_null:
-        config:
-          severity: warn
+    - not_null
     - relationships:
         to: ref('core__facility')
         field: facility_id
@@ -938,9 +926,7 @@ models:
           severity: warn
   - name: interpretation
     data_tests:
-    - not_null:
-        config:
-          severity: warn
+    - not_null
     - accepted_values:
         values:
         - N

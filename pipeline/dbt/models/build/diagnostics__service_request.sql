@@ -6,9 +6,13 @@ select o.order_no as order_id, pi.patient_id, 'ehr:' || o.encounter_ref as encou
 from {{ source('lis', 'orders') }} o
 join {{ ref('core__patient_identifier') }} pi on pi.source_system = 'ehr' and pi.source_patient_id = o.patient_no
 union all
--- SIMBIS lab and radiology orders (migration 036).
-select o.order_id, pi.patient_id, o.encounter_id, null::text as facility_id, null::text as requester_provider_id,
-       o.test_code, null::text as reason_icd10, o.ordered_at, null::text as priority, o.status,
+-- SIMBIS lab and radiology orders (migration 036). The facility is the order's visit's (045); an order whose visit
+-- is not in core.encounter has no facility and is held back (build.simbis__held_back).
+select o.order_id, pi.patient_id, o.encounter_id, e.facility_id, null::text as requester_provider_id,
+       o.test_code, null::text as reason_icd10, o.ordered_at,
+       -- SIMBIS records no urgency, and an order with a result row was carried out (045).
+       'routine'::text as priority,
+       case when lower(o.status) in ('cancelled', 'canceled', 'void', 'rejected') then 'cancelled' else 'completed' end as status,
        o.confidentiality::char(1), {{ tag_array('o.sensitivity') }}, o.source_recorded_at
 from (
   select order_id, patientcode, encounter_id, test_code, ordered_at, status, confidentiality, sensitivity, source_recorded_at
@@ -18,3 +22,4 @@ from (
   from {{ source('simbis', 'radiology_orders') }}
 ) o
 join {{ ref('core__patient_identifier') }} pi on pi.source_system = 'simbis' and pi.source_patient_id = o.patientcode
+join {{ ref('core__encounter') }} e on e.encounter_id = o.encounter_id

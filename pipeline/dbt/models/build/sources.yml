@@ -86,6 +86,9 @@ sources:
       - {name: lab_orders, identifier: simbis_lab_orders}
       - {name: lab_results, identifier: simbis_lab_results}
       - {name: radiology_orders, identifier: simbis_radiology_orders}
+      # Raw landing tables, read only for the test names the catalogue lacks (045).
+      - {name: resultentry_lab, identifier: simbis_resultentry_lab}
+      - {name: resultentry_radiology, identifier: simbis_resultentry_radiology}
       - {name: diagnostic_reports, identifier: simbis_diagnostic_reports}
       - {name: medications, identifier: simbis_medications}
       - {name: medication_requests, identifier: simbis_medication_requests}

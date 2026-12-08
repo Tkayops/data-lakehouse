@@ -7,9 +7,17 @@ with feed as (
          phone, email, address, town, home_facility, confidentiality, sensitivity, updated_at
   from {{ source('ehr', 'patients') }}
   union all
-  select 'simbis', patient_no, national_id, first_name, last_name, dob, gender,
-         phone, email, address, town, home_facility, confidentiality, sensitivity, updated_at
-  from {{ source('simbis', 'patients') }}
+  -- SIMBIS is an HMIS used by many locations, so its 'SIMBIS-MAIN' constant is not a facility (migration 045):
+  -- the home facility is the location the patient visited most (lowest code on a tie); none without visits.
+  select 'simbis', sp.patient_no, sp.national_id, sp.first_name, sp.last_name, sp.dob, sp.gender,
+         sp.phone, sp.email, sp.address, sp.town, hf.facility_id, sp.confidentiality, sp.sensitivity, sp.updated_at
+  from {{ source('simbis', 'patients') }} sp
+  left join (
+    select distinct on (patientcode) patientcode, facility_id
+    from (select patientcode, facility_id, count(*) as n
+          from {{ source('simbis', 'visits') }} where facility_id <> 'SMB-UNKNOWN' group by 1, 2) c
+    order by patientcode, n desc, facility_id
+  ) hf on hf.patientcode = sp.patient_no
 ), opened as (
   select p.*, pi.patient_id as afya_id, nullif(trim({{ opened('p.national_id') }}), '') as national_id_plain
   from feed p

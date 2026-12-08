@@ -8,3 +8,5 @@ select lr.result_id, lr.order_id, lr.test_code, lr.value_num, lr.value_text, lr.
        lr.interpretation, lr.resulted_at
 from {{ source('simbis', 'lab_results') }} lr
 join {{ ref('diagnostics__service_request') }} s on s.order_id = lr.order_id
+-- A result whose interpretation cannot be worked out (045) is held back, not guessed (build.simbis__held_back).
+where lr.interpretation is not null
