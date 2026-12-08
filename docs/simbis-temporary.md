@@ -23,6 +23,10 @@ them. All were SIMBIS mapping gaps:
 | lab results: no interpretation | worked out: H / L / N from the reference range, POS / NEG from the text; otherwise **held back** |
 | medications: no route | `unspecified` |
 | bills whose patient code is not in the identity register | **held back** |
+| visits whose doctor code is not in the SIMBIS doctor list (7,894 on the server) | kept, doctor left blank |
+| outpatient diagnoses whose visit did not come through (7) | **held back** |
+| orders with no item code (2) | **held back** |
+| drugs with no dose form (79) | `unspecified` |
 
 `select * from build.simbis__held_back;` after a build lists what was held back, with example keys.
 

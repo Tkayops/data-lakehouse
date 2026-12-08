@@ -15,6 +15,22 @@ with lab as (
         select order_id, encounter_id from {{ source('simbis', 'radiology_orders') }}) o
   left join {{ ref('core__encounter') }} e on e.encounter_id = o.encounter_id
   where e.encounter_id is null
+), no_test as (
+  select order_id as k
+  from (select order_id, test_code from {{ source('simbis', 'lab_orders') }}
+        union all
+        select order_id, test_code from {{ source('simbis', 'radiology_orders') }}) o
+  where o.test_code is null
+), orphan_dx as (
+  select d.diagnosis_id as k
+  from {{ source('simbis', 'visit_diagnoses') }} d
+  left join {{ ref('clinical_outpatient__visit') }} v on v.encounter_id = d.encounter_id
+  where v.encounter_id is null
+), unknown_doctor as (
+  select visitcode as k
+  from {{ source('simbis', 'visits') }} sv
+  left join {{ ref('core__provider') }} pr on pr.provider_id = sv.provider_code
+  where sv.provider_code is not null and pr.provider_id is null
 ), unknown_place as (
   select visitcode as k from {{ source('simbis', 'visits') }} where facility_id = 'SMB-UNKNOWN'
 )
@@ -24,5 +40,11 @@ union all
 select 'held back: bill whose patient code is not in the identity register', count(*), (array_agg(k order by k))[1:5] from bills
 union all
 select 'held back: lab/radiology order whose visit is not an encounter (so no facility)', count(*), (array_agg(k order by k))[1:5] from orders
+union all
+select 'held back: lab/radiology order with no item code (names no test)', count(*), (array_agg(k order by k))[1:5] from no_test
+union all
+select 'held back: outpatient diagnosis whose visit did not come through', count(*), (array_agg(k order by k))[1:5] from orphan_dx
+union all
+select 'kept, doctor left blank: visit whose doctor code is not in the SIMBIS doctor list', count(*), (array_agg(k order by k))[1:5] from unknown_doctor
 union all
 select 'kept, on placeholder SMB-UNKNOWN: visit whose location could not be worked out', count(*), (array_agg(k order by k))[1:5] from unknown_place

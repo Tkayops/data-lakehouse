@@ -23,3 +23,4 @@ from (
 ) o
 join {{ ref('core__patient_identifier') }} pi on pi.source_system = 'simbis' and pi.source_patient_id = o.patientcode
 join {{ ref('core__encounter') }} e on e.encounter_id = o.encounter_id
+where o.test_code is not null   -- an order with no item code names no test: held back (045)
