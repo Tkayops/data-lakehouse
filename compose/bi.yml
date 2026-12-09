@@ -43,8 +43,6 @@ services:
       # Optional: when set, bootstrap.py registers the warehouse connection as the hdw_bi login
       # (mart schema only). Same variable db/migrate.sh uses to set that login's password.
       HDW_BI_PASSWORD: ${HDW_BI_PASSWORD:-}
-      # Optional: registers a second connection for the held-back rows (migration 050), for the data_quality role.
-      HDW_HELDBACK_PASSWORD: ${HDW_HELDBACK_PASSWORD:-}
       SERVER_WORKER_AMOUNT: "2"
     volumes:
       - ../bi/superset:/app/pythonpath:ro

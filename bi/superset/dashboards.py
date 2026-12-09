@@ -292,52 +292,10 @@ HELD = [
                metric("SUM(source_rows)", "Rows"), limit=300), 12),
 ]
 
-# Full held-back rows (migration 050): a separate connection, "HDW held back", that reads only the held_back schema.
-# Only the Keycloak role data_quality (Superset role hdw_data_quality) and Admin can open it.
-HB_VIEWS = {  # view in schema held_back -> its date column
-    "lab_result_full": "resulted_at", "lab_result_text_values": None, "lab_result_numeric_no_range": None,
-    "invoice_no_patient": "issued_at", "order_held": "ordered_at", "diagnosis_no_visit": "recorded_at",
-    "visit_kept_with_gap": "started_at", "no_patient_register": None, "summary": None,
-}
-HB_MART_ACCESS = ["held_back_summary", "held_back_lab_value", "held_back_lab_test", "held_back_lab_month", "held_back_other"]
-HB_ROLE = "hdw_data_quality"
-
-
-def rows(view, columns, order, flt=(), limit=1000):
-    return raw_table(columns, order, list(flt), limit)
-
-
-HELDROWS = [
-    ("r_sum", "held_back.summary", "What is held back, why, and where the rows are",
-     rows("summary", ["what", "reason", "source_rows", "see"], "source_rows", limit=50), 12),
-    ("r_lab", "held_back.lab_result_full", "Held-back lab results: the full rows (value, unit, range, status, patient and visit code)",
-     rows("lab_result_full", ["reason", "patientcode", "patientvisitcode", "itemcode", "itemname", "resultvalue", "unit",
-                              "referencerange", "resultstatus", "sampleid", "ordered_at", "resulted_at"], "resulted_at"), 12),
-    ("r_txt", "held_back.lab_result_text_values", "Unique text values of held-back lab results, with counts",
-     rows("lab_result_text_values", ["value_text", "results", "tests"], "results", limit=500), 6),
-    ("r_num", "held_back.lab_result_numeric_no_range", "Held-back numbers by test and unit (need a reference range)",
-     rows("lab_result_numeric_no_range", ["test_code", "unit", "results", "min_value", "max_value"], "results", limit=500), 6),
-    ("r_inv", "held_back.invoice_no_patient", "Bills whose patient is not in the identity register",
-     rows("invoice_no_patient", ["invoice_id", "patientcode", "facility_id", "issued_at", "total", "currency", "status"], "issued_at"), 12),
-    ("r_ord", "held_back.order_held", "Lab and radiology orders held back",
-     rows("order_held", ["reason", "kind", "order_id", "patientcode", "encounter_id", "test_code", "ordered_at", "status"], "ordered_at"), 12),
-    ("r_dx", "held_back.diagnosis_no_visit", "Diagnoses whose visit did not come through",
-     rows("diagnosis_no_visit", ["diagnosis_id", "encounter_id", "icd10_code", "rank", "recorded_at"], "recorded_at"), 12),
-    ("r_vis", "held_back.visit_kept_with_gap", "Visits kept with a gap (doctor blank or location placeholder)",
-     rows("visit_kept_with_gap", ["reason", "visitcode", "patientcode", "department", "provider_code", "facility_id", "started_at"], "started_at"), 12),
-    ("r_pat", "held_back.no_patient_register", "Rows dropped because the patient is not in the identity register",
-     rows("no_patient_register", ["source", "row_key", "patientcode"], "source"), 12),
-]
-
 NOTE = ("**De-identified aggregates.** Figures come from the `mart` views; counts under 5 are hidden. "
         "Row-level detail is available only through the Data API, subject to policy and audit.")
 
-NOTE_ROWS = ("**Restricted: full rows with patient and visit codes.** Visible only to the `data_quality` role and Admin, through a "
-             "separate read-only connection to the `held_back` schema; every read is audit-logged. Do not export or share.")
-
 DASHBOARDS = [  # (slug, title, charts, rows)
-    ("hdw-held-rows", "Held-back Rows (full data)", HELDROWS,
-     [["note_rows"], ["r_sum"], ["r_lab"], ["r_txt", "r_num"], ["r_inv"], ["r_ord"], ["r_dx"], ["r_vis"], ["r_pat"]]),
     ("hdw-held-back", "Held-back Data", HELD,
      [["note"], ["h_total", "h_lab", "h_kept"], ["h_reason"], ["h_values"], ["h_value_test"], ["h_tests"], ["h_month"], ["h_other"]]),
     ("hdw-pipeline", "Pipeline and Validation", PIPELINE,
@@ -354,7 +312,7 @@ DASHBOARDS = [  # (slug, title, charts, rows)
      [["note"], ["util_cost", "shift_fill", "overdue"], ["util_line", "staff_line"], ["assets"]]),
 ]
 # Health Overview stays with the roles it always had.
-DASHBOARD_ROLES = {"hdw-overview": ["hdw_executive", "hdw_finance"], "hdw-pipeline": [], "hdw-held-back": [HB_ROLE], "hdw-held-rows": [HB_ROLE]}
+DASHBOARD_ROLES = {"hdw-overview": ["hdw_executive", "hdw_finance"], "hdw-pipeline": [], "hdw-held-back": []}
 
 with app.app_context():
     from superset import db, security_manager
@@ -380,23 +338,6 @@ with app.app_context():
         tables[view] = t
     db.session.flush()
 
-    hb_db = db.session.query(Database).filter_by(database_name="HDW held back").one_or_none()
-    if hb_db is not None:
-        for view, dttm in HB_VIEWS.items():
-            t = db.session.query(SqlaTable).filter_by(database_id=hb_db.id, schema="held_back", table_name=view).one_or_none()
-            if t is None:
-                t = SqlaTable(table_name=view, schema="held_back", database=hb_db)
-                db.session.add(t)
-                db.session.flush()
-            t.fetch_metadata()
-            t.main_dttm_col = dttm
-            tables["held_back." + view] = t
-        db.session.flush()
-    hb_role = security_manager.find_role(HB_ROLE) or security_manager.add_role(HB_ROLE)
-    for key, t in tables.items():
-        if key.startswith("held_back.") or key in HB_MART_ACCESS:
-            security_manager.add_permission_role(hb_role, security_manager.add_permission_view_menu("datasource_access", t.get_perm()))
-
     for role_name in ROLE_DOMAINS:
         role = security_manager.find_role(role_name) or security_manager.add_role(role_name)
         for view in sorted(readable(role_name)):
@@ -404,9 +345,6 @@ with app.app_context():
             security_manager.add_permission_role(role, pv)
 
     for slug, title, charts, rows in DASHBOARDS:
-        if any(view not in tables for _, view, _, _, _ in charts):
-            print(f"dashboards: '{title}' skipped (its connection is not registered)")
-            continue
         old = db.session.query(Dashboard).filter_by(slug=slug).one_or_none()
         if old is not None:
             for s in list(old.slices):
@@ -434,10 +372,10 @@ with app.app_context():
             pos[rid] = {"type": "ROW", "id": rid, "children": [], "parents": ["ROOT_ID", "GRID_ID"],
                         "meta": {"background": "BACKGROUND_TRANSPARENT"}}
             for key in row:
-                if key in ("note", "note_rows"):
-                    cid = "MARKDOWN-" + key.replace("_", "-")
+                if key == "note":
+                    cid = "MARKDOWN-note"
                     pos[cid] = {"type": "MARKDOWN", "id": cid, "children": [], "parents": ["ROOT_ID", "GRID_ID", rid],
-                                "meta": {"width": 12, "height": 12, "code": NOTE if key == "note" else NOTE_ROWS}}
+                                "meta": {"width": 12, "height": 12, "code": NOTE}}
                 else:
                     cid = f"CHART-{key}"
                     pos[cid] = {"type": "CHART", "id": cid, "children": [], "parents": ["ROOT_ID", "GRID_ID", rid],

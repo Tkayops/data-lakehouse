@@ -88,12 +88,6 @@
         "clientRole": false
       },
       {
-        "name": "data_quality",
-        "description": "Sees the full held-back rows (with patient codes) in Superset; give to chosen people only",
-        "composite": false,
-        "clientRole": false
-      },
-      {
         "name": "data_engineer",
         "description": "Operates the pipeline and platform tooling",
         "composite": false,
