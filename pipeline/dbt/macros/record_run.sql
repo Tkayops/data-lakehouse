@@ -52,6 +52,13 @@
            published = (build_rows = (select count(*) from {{ t }}))
      where invocation_id = '{{ invocation_id }}' and table_name = '{{ t }}';
     {% endfor %}
+    {% if adapter.get_relation(database=target.database, schema='audit', identifier='hb_summary') is not none %}
+    refresh materialized view audit.hb_summary;
+    refresh materialized view audit.hb_lab_value;
+    refresh materialized view audit.hb_lab_test;
+    refresh materialized view audit.hb_lab_month;
+    refresh materialized view audit.hb_other;
+    {% endif %}
   {% endset %}
   {{ return("do $rec$ begin " ~ sql ~ " exception when others then raise warning 'pipeline dashboard: not recorded (%)', sqlerrm; end $rec$") }}
 {% endmacro %}

@@ -40,6 +40,12 @@ VIEWS = {
     "pipeline_ingest": ("run_at", ["pipeline"]),
     "pipeline_held_back": ("run_at", ["pipeline"]),
     "pipeline_qa_audit": ("run_at", ["pipeline"]),
+    # Held-back data (migration 049): values and patterns, no patient codes; rare values bucketed. Admin only.
+    "held_back_summary": (None, ["pipeline"]),
+    "held_back_lab_value": (None, ["pipeline"]),
+    "held_back_lab_test": (None, ["pipeline"]),
+    "held_back_lab_month": ("month", ["pipeline"]),
+    "held_back_other": (None, ["pipeline"]),
 }
 # Domains each Superset role's Keycloak role can read at some level (policy/hdw/data.json).
 ROLE_DOMAINS = {
@@ -253,10 +259,45 @@ PIPELINE = [
      raw_table(["table_name", "column_name", "rule_type", "severity", "outcome", "failing_rows"], "table_name", (), 500), 12),
 ]
 
+def agg_table(groupby, metrics, order, filters=(), limit=50):
+    return {"viz_type": "table", "query_mode": "aggregate", "groupby": groupby, "metrics": metrics,
+            "timeseries_limit_metric": order, "order_desc": True, "row_limit": limit,
+            "adhoc_filters": list(filters), "time_range": "No filter"}
+
+
+HELD = [
+    ("h_total", "held_back_summary", "Rows held back",
+     big_number("Held back", "SUM(source_rows)", "all reasons, latest run", filters=(where("what <> 'visit (kept)'"),)), 4),
+    ("h_lab", "held_back_summary", "Lab results held back",
+     big_number("Lab results", "SUM(source_rows)", "no interpretation", filters=(where("what = 'lab result'"),)), 4),
+    ("h_kept", "held_back_summary", "Visits kept with a gap",
+     big_number("Kept", "SUM(source_rows)", "doctor blank or location placeholder", filters=(where("what = 'visit (kept)'"),)), 4),
+    ("h_reason", "held_back_summary", "Rows held back, by reason",
+     series("echarts_timeseries_bar", [metric("SUM(source_rows)", "Rows")], x="reason", filters=[]), 12),
+    ("h_values", "held_back_lab_value", "Held-back lab results: each unique value and how many",
+     agg_table(["reason", "value_text"], [metric("SUM(results)", "Results"), metric("COUNT(DISTINCT test_code)", "Tests")],
+               metric("SUM(results)", "Results"), limit=200), 12),
+    ("h_value_test", "held_back_lab_value", "Value by test: which test produces which values",
+     agg_table(["test_name", "value_text", "unit"], [metric("SUM(results)", "Results")], metric("SUM(results)", "Results"), limit=300), 12),
+    ("h_tests", "held_back_lab_test", "Held-back lab results by test",
+     agg_table(["test_name", "reason", "unit"],
+               [metric("SUM(results)", "Results"), metric("MAX(distinct_values)", "Distinct values"), metric("SUM(with_range)", "With a range"),
+                metric("MIN(min_number)", "Lowest number"), metric("MAX(max_number)", "Highest number"),
+                metric("MIN(first_seen)", "First seen"), metric("MAX(last_seen)", "Last seen")],
+               metric("SUM(results)", "Results"), limit=100), 12),
+    ("h_month", "held_back_lab_month", "Held-back lab results per month, by reason",
+     series("echarts_timeseries_bar", [metric("SUM(results)", "Results")], ["reason"], stack=True, filters=[]), 12),
+    ("h_other", "held_back_other", "Bills, orders, diagnoses and visits: what is affected",
+     agg_table(["what", "reason", "dim", "label"], [metric("SUM(source_rows)", "Rows"), metric("SUM(amount)", "Amount")],
+               metric("SUM(source_rows)", "Rows"), limit=300), 12),
+]
+
 NOTE = ("**De-identified aggregates.** Figures come from the `mart` views; counts under 5 are hidden. "
         "Row-level detail is available only through the Data API, subject to policy and audit.")
 
 DASHBOARDS = [  # (slug, title, charts, rows)
+    ("hdw-held-back", "Held-back Data", HELD,
+     [["note"], ["h_total", "h_lab", "h_kept"], ["h_reason"], ["h_values"], ["h_value_test"], ["h_tests"], ["h_month"], ["h_other"]]),
     ("hdw-pipeline", "Pipeline and Validation", PIPELINE,
      [["note"], ["p_pass", "p_fail", "p_warn", "p_rows"], ["p_status", "p_hist"], ["p_failing"], ["p_outcome", "p_warnonly"], ["p_ingest", "p_held"], ["p_rules"]]),
     ("hdw-overview", "Health Overview", OVERVIEW,
@@ -271,7 +312,7 @@ DASHBOARDS = [  # (slug, title, charts, rows)
      [["note"], ["util_cost", "shift_fill", "overdue"], ["util_line", "staff_line"], ["assets"]]),
 ]
 # Health Overview stays with the roles it always had.
-DASHBOARD_ROLES = {"hdw-overview": ["hdw_executive", "hdw_finance"], "hdw-pipeline": []}
+DASHBOARD_ROLES = {"hdw-overview": ["hdw_executive", "hdw_finance"], "hdw-pipeline": [], "hdw-held-back": []}
 
 with app.app_context():
     from superset import db, security_manager
