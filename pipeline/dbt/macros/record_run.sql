@@ -62,3 +62,55 @@
   {% endset %}
   {{ return("do $rec$ begin " ~ sql ~ " exception when others then raise warning 'pipeline dashboard: not recorded (%)', sqlerrm; end $rec$") }}
 {% endmacro %}
+
+{# Lineage (migration 051). Runs AFTER publish: from dbt's graph, which sources feed which output, their row counts and columns.
+   Per-relation counts and failures are isolated, so one unreadable table never loses the rest. Skipped if the migration is
+   not applied or var record_lineage is false. #}
+{% macro record_lineage() %}
+  {% if not execute or not var('record_lineage', true) %}{{ return('select 1') }}{% endif %}
+  {% if adapter.get_relation(database=target.database, schema='audit', identifier='lineage_edge') is none %}{{ return('select 1') }}{% endif %}
+  {% set pub = {} %}{% for t in var('publish_order') %}{% do pub.update({t | replace('.', '__'): t}) %}{% endfor %}
+  {% set existing = [] %}
+  {% for r in run_query("select table_schema || '.' || table_name from information_schema.tables").rows %}{% do existing.append(r[0]) %}{% endfor %}
+  {% set edges = [] %}
+  {% set rels = [] %}
+  {% for n in graph.nodes.values() if n.resource_type == 'model' %}
+    {% set is_pub = n.name in pub %}
+    {% set is_mart = n.path.startswith('mart') %}
+    {% if is_pub or is_mart %}
+      {% set target = ('build.' ~ n.name) if is_pub else (n.schema ~ '.' ~ n.alias) %}
+      {% set live = pub[n.name] if is_pub else none %}
+      {% for dep in n.depends_on.nodes %}
+        {% set src = none %}{% set kind = none %}
+        {% if dep.startswith('source.') %}
+          {% set s = graph.sources[dep] %}{% set src = s.schema ~ '.' ~ s.identifier %}{% set kind = 'source' %}
+        {% elif dep.startswith('model.') %}
+          {% set m = graph.nodes[dep] %}{% set kind = 'model' %}
+          {% set src = ('build.' ~ m.name) if m.name in pub else (m.schema ~ '.' ~ m.alias) %}
+        {% endif %}
+        {% if src is not none %}
+          {% do edges.append("(" ~ _q(n.name) ~ "," ~ _q(kind) ~ "," ~ _q(src) ~ "," ~ _q(target) ~ "," ~ _q(live) ~ ")") %}
+          {% for x in [src, target, live] if x is not none and x in existing and x not in rels %}{% do rels.append(x) %}{% endfor %}
+        {% endif %}
+      {% endfor %}
+    {% endif %}
+  {% endfor %}
+  {% if edges | length == 0 %}{{ return('select 1') }}{% endif %}
+  {% set sql %}
+    insert into audit.lineage_edge (invocation_id, model, source_kind, source_relation, target_relation, live_relation)
+    select '{{ invocation_id }}', * from (values {{ edges | join(',\n') }}) v(model, source_kind, source_relation, target_relation, live_relation);
+    insert into audit.lineage_column (invocation_id, relation, column_name, data_type, ordinal)
+    select '{{ invocation_id }}', table_schema || '.' || table_name, column_name, data_type, ordinal_position
+      from information_schema.columns
+     where table_schema || '.' || table_name in ('{{ rels | join("','") }}')
+    on conflict do nothing;
+    foreach r in array array['{{ rels | join("','") }}'] loop
+      begin
+        execute format('select count(*) from %s', r) into n;
+        insert into audit.lineage_rows (invocation_id, relation, rows) values ('{{ invocation_id }}', r, n) on conflict do nothing;
+      exception when others then null;
+      end;
+    end loop;
+  {% endset %}
+  {{ return("do $rec$ declare r text; n bigint; begin " ~ sql ~ " exception when others then raise warning 'lineage: not recorded (%)', sqlerrm; end $rec$") }}
+{% endmacro %}

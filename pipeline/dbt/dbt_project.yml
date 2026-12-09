@@ -105,3 +105,4 @@ on-run-end:
   - "{{ record_run(results) }}"
   - "{{ publish_if_clean(results) }}"
   - "{{ record_published() }}"
+  - "{{ record_lineage() }}"

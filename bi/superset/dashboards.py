@@ -46,6 +46,13 @@ VIEWS = {
     "held_back_lab_test": (None, ["pipeline"]),
     "held_back_lab_month": ("month", ["pipeline"]),
     "held_back_other": (None, ["pipeline"]),
+    # Lineage (migration 051): table, row and column names and counts only. Admin only.
+    "lineage_tables": ("run_at", ["pipeline"]),
+    "lineage_tables_by_output": (None, ["pipeline"]),
+    "lineage_columns": (None, ["pipeline"]),
+    "lineage_column_summary": (None, ["pipeline"]),
+    "lineage_changes": (None, ["pipeline"]),
+    "lineage_history": ("run_at", ["pipeline"]),
 }
 # Domains each Superset role's Keycloak role can read at some level (policy/hdw/data.json).
 ROLE_DOMAINS = {
@@ -292,10 +299,33 @@ HELD = [
                metric("SUM(source_rows)", "Rows"), limit=300), 12),
 ]
 
+LINEAGE = [
+    ("l_out", "lineage_tables_by_output", "Output tables tracked", big_number("Tables", "COUNT(*)", "tables the pipeline builds, latest run", filters=()), 4),
+    ("l_in", "lineage_tables", "Source tables read", big_number("Sources", "COUNT(DISTINCT table_in)", "tables read, latest run", filters=()), 4),
+    ("l_chg", "lineage_changes", "Changes since the previous run", big_number("Changes", "COUNT(*)", "links, row counts and columns", filters=()), 4),
+    ("l_tables", "lineage_tables_by_output", "Tables in vs tables out: rows in, rows out and the difference, per output table",
+     agg_table(["table_out", "live_table"], [metric("MAX(inputs)", "Inputs"), metric("SUM(rows_in_total)", "Rows in"), metric("MAX(rows_out)", "Rows out"),
+                                              metric("SUM(difference)", "Difference"), metric("MAX(difference_pct)", "Difference %")],
+               metric("SUM(difference)", "Difference"), limit=100), 12),
+    ("l_edges", "lineage_tables", "Each source and the table it feeds: rows in vs rows out",
+     raw_table(["table_in", "table_out", "source_kind", "rows_in", "rows_out", "rows_live", "difference", "difference_pct"], "difference", limit=300), 12),
+    ("l_colsum", "lineage_column_summary", "Columns in vs columns out, per output table",
+     agg_table(["table_out"], [metric("SUM(columns_out)", "Columns out"), metric("SUM(carried)", "Carried (same name)"),
+                               metric("SUM(output_only)", "New / derived / renamed"), metric("SUM(source_only)", "In source only")],
+               metric("SUM(source_only)", "In source only"), limit=100), 12),
+    ("l_cols", "lineage_columns", "Column detail: which columns are carried, new or left behind",
+     raw_table(["table_out", "column_name", "data_type", "status", "table_in"], "table_out", limit=1000), 12),
+    ("l_changes", "lineage_changes", "What changed since the previous run",
+     raw_table(["change_type", "item", "before", "after", "delta"], "change_type", limit=300), 12),
+    ("l_hist", "lineage_history", "Pipeline shape per run", raw_table(["run_at", "links", "output_tables", "input_tables", "columns_recorded"], "run_at", limit=30), 12),
+]
+
 NOTE = ("**De-identified aggregates.** Figures come from the `mart` views; counts under 5 are hidden. "
         "Row-level detail is available only through the Data API, subject to policy and audit.")
 
 DASHBOARDS = [  # (slug, title, charts, rows)
+    ("hdw-lineage", "Data Lineage: In vs Out", LINEAGE,
+     [["note"], ["l_out", "l_in", "l_chg"], ["l_tables"], ["l_edges"], ["l_colsum"], ["l_cols"], ["l_changes"], ["l_hist"]]),
     ("hdw-held-back", "Held-back Data", HELD,
      [["note"], ["h_total", "h_lab", "h_kept"], ["h_reason"], ["h_values"], ["h_value_test"], ["h_tests"], ["h_month"], ["h_other"]]),
     ("hdw-pipeline", "Pipeline and Validation", PIPELINE,
@@ -312,7 +342,7 @@ DASHBOARDS = [  # (slug, title, charts, rows)
      [["note"], ["util_cost", "shift_fill", "overdue"], ["util_line", "staff_line"], ["assets"]]),
 ]
 # Health Overview stays with the roles it always had.
-DASHBOARD_ROLES = {"hdw-overview": ["hdw_executive", "hdw_finance"], "hdw-pipeline": [], "hdw-held-back": []}
+DASHBOARD_ROLES = {"hdw-overview": ["hdw_executive", "hdw_finance"], "hdw-pipeline": [], "hdw-held-back": [], "hdw-lineage": []}
 
 with app.app_context():
     from superset import db, security_manager
