@@ -38,3 +38,17 @@ with app.app_context():
         print("bootstrap: database connection 'HDW mart' (login hdw_bi) is registered")
     else:
         print("bootstrap: HDW_BI_PASSWORD not set; add the mart connection in the UI (see README)")
+
+    hb_password = os.environ.get("HDW_HELDBACK_PASSWORD", "")
+    if hb_password:
+        uri = "postgresql+psycopg2://hdw_heldback:{pw}@{host}:{port}/{name}".format(
+            pw=quote(hb_password, safe=""),
+            host=os.environ.get("HDW_MART_HOST", "warehouse"),
+            port=os.environ.get("HDW_MART_PORT", "5432"),
+            name=os.environ.get("HDW_MART_DB", "hdw"),
+        )
+        database = get_or_create_db("HDW held back", uri)
+        database.allow_dml = False
+        database.allow_file_upload = False
+        db.session.commit()
+        print("bootstrap: database connection 'HDW held back' (login hdw_heldback, held_back schema only) is registered")

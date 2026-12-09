@@ -35,6 +35,8 @@ set_login hdw_archiver "${HDW_ARCHIVER_PASSWORD:?}"
 set_login hdw_replicator "${HDW_REPLICATOR_PASSWORD:?run scripts/init-env.sh, which adds it}"
 set_login hdw_ocr "${HDW_OCR_PASSWORD:?run scripts/init-env.sh, which adds it}"
 set_login hdw_nifi "${HDW_NIFI_PASSWORD:?run scripts/init-env.sh, which adds it}"
+# Held-back rows login for Superset (migration 050): optional, so nothing breaks where it is not set.
+[ -z "${HDW_HELDBACK_PASSWORD:-}" ] || set_login hdw_heldback "$HDW_HELDBACK_PASSWORD"
 
 # dbt logs in as hdw_dbt and switches to hdw_owner, so everything it builds is owned by hdw_owner.
 psql -v ON_ERROR_STOP=1 -q -v pw="${HDW_DBT_PASSWORD:?}" <<'SQL'

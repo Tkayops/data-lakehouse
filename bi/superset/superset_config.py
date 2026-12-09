@@ -141,6 +141,8 @@ AUTH_ROLES_MAPPING = {
     "procurement_officer": ["Gamma", "hdw_procurement"],
     # Administers Superset itself (still sees only what the hdw_bi connection can read).
     "data_engineer": ["Admin"],
+    # Reads the full held-back rows (separate connection, migration 050). Assign in Keycloak to chosen people only.
+    "data_quality": ["Gamma", "hdw_data_quality"],
 }
 HDW_SUPERSET_ROLES = sorted(
     {r for roles in AUTH_ROLES_MAPPING.values() for r in roles if r.startswith("hdw_")}
