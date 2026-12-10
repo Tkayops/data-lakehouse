@@ -46,6 +46,8 @@ VIEWS = {
     "held_back_lab_test": (None, ["pipeline"]),
     "held_back_lab_month": ("month", ["pipeline"]),
     "held_back_other": (None, ["pipeline"]),
+    # Rejected rows (migration 052): row level but pseudonymised (no patient or visit codes). Admin only.
+    "rejected_rows": ("month", ["pipeline"]),
     # Lineage (migration 051): table, row and column names and counts only. Admin only.
     "lineage_tables": ("run_at", ["pipeline"]),
     "lineage_tables_by_output": (None, ["pipeline"]),
@@ -323,9 +325,32 @@ LINEAGE = [
 NOTE = ("**De-identified aggregates.** Figures come from the `mart` views; counts under 5 are hidden. "
         "Row-level detail is available only through the Data API, subject to policy and audit.")
 
+REJECTED_NOTE = ("**Rejected data, Admin only.** Every value the pipeline refused, blanked or warned about: the table, the column, the value, and the rule it broke. "
+                 "Patient and visit codes are replaced by one-way pseudonyms (the same patient shows as the same token) and dates are cut to the month. "
+                 "Sensitive or confidential records are counted but not listed. Rule locations name the dbt file to change.")
+
+REJECTED_COLS = ["source_table", "source_column", "rejected_value", "rule_broken", "outcome", "item", "facility", "month",
+                 "context", "patient_key", "visit_key", "rule_location"]
+REJECTED = [
+    ("r_total", "rejected_rows", "Rejected or warned values", big_number("Rows", "SUM(row_count)", "all tables, as of the latest run", filters=()), 4),
+    ("r_out", "rejected_rows", "Rows left out of the warehouse",
+     big_number("Left out", "SUM(row_count)", "refused by a rule", filters=(where("outcome = 'Row left out of the warehouse'"),)), 4),
+    ("r_kept", "rejected_rows", "Kept but blanked, placeholder or warned",
+     big_number("Kept", "SUM(row_count)", "published with a gap or a warning", filters=(where("outcome <> 'Row left out of the warehouse' AND outcome NOT LIKE 'Counted%'"),)), 4),
+    ("r_by_rule", "rejected_rows", "Rows by rule broken",
+     agg_table(["source_table", "source_column", "rule_broken", "outcome"], [metric("SUM(row_count)", "Rows")], metric("SUM(row_count)", "Rows"), limit=100), 12),
+    ("r_values", "rejected_rows", "Each rejected value, how many, and the rule it broke",
+     agg_table(["source_table", "source_column", "rejected_value", "rule_broken"], [metric("SUM(row_count)", "Rows"), metric("COUNT(DISTINCT patient_key)", "Patients (pseudonyms)")],
+               metric("SUM(row_count)", "Rows"), limit=500), 12),
+    ("r_rows", "rejected_rows", "The rejected rows (patient and visit shown only as pseudonyms; filter by table, column or rule)",
+     raw_table(REJECTED_COLS, "month", limit=1000), 12),
+]
+
 DASHBOARDS = [  # (slug, title, charts, rows)
     ("hdw-lineage", "Data Lineage: In vs Out", LINEAGE,
      [["note"], ["l_out", "l_in", "l_chg"], ["l_tables"], ["l_edges"], ["l_colsum"], ["l_cols"], ["l_changes"], ["l_hist"]]),
+    ("hdw-rejected", "Rejected Data: table, column, value, rule", REJECTED,
+     [["note"], ["r_total", "r_out", "r_kept"], ["r_by_rule"], ["r_values"], ["r_rows"]]),
     ("hdw-held-back", "Held-back Data", HELD,
      [["note"], ["h_total", "h_lab", "h_kept"], ["h_reason"], ["h_values"], ["h_value_test"], ["h_tests"], ["h_month"], ["h_other"]]),
     ("hdw-pipeline", "Pipeline and Validation", PIPELINE,
@@ -342,7 +367,7 @@ DASHBOARDS = [  # (slug, title, charts, rows)
      [["note"], ["util_cost", "shift_fill", "overdue"], ["util_line", "staff_line"], ["assets"]]),
 ]
 # Health Overview stays with the roles it always had.
-DASHBOARD_ROLES = {"hdw-overview": ["hdw_executive", "hdw_finance"], "hdw-pipeline": [], "hdw-held-back": [], "hdw-lineage": []}
+DASHBOARD_ROLES = {"hdw-overview": ["hdw_executive", "hdw_finance"], "hdw-pipeline": [], "hdw-held-back": [], "hdw-lineage": [], "hdw-rejected": []}
 
 with app.app_context():
     from superset import db, security_manager
@@ -405,7 +430,7 @@ with app.app_context():
                 if key == "note":
                     cid = "MARKDOWN-note"
                     pos[cid] = {"type": "MARKDOWN", "id": cid, "children": [], "parents": ["ROOT_ID", "GRID_ID", rid],
-                                "meta": {"width": 12, "height": 12, "code": NOTE}}
+                                "meta": {"width": 12, "height": 12, "code": REJECTED_NOTE if slug == "hdw-rejected" else NOTE}}
                 else:
                     cid = f"CHART-{key}"
                     pos[cid] = {"type": "CHART", "id": cid, "children": [], "parents": ["ROOT_ID", "GRID_ID", rid],
