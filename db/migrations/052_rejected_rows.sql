@@ -9,7 +9,9 @@
 -- Rollback:  db/rollback/052_rejected_rows_down.sql
 SET ROLE hdw_owner;
 
-CREATE OR REPLACE VIEW mart.rejected_rows AS
+-- Computed once per pipeline run into an owner-only materialized view (refreshed by record_published), because the pseudonym and
+-- sensitivity functions need the governance schema, which Superset's login (hdw_bi) must not be able to use. The mart view only reads it.
+CREATE MATERIALIZED VIEW audit.rejected_rows_mv AS
 WITH lab AS (
   SELECT r.result_id, r.value_num, r.value_text, r.unit, r.ref_low, r.ref_high, r.resulted_at, r.test_code,
          o.patientcode, o.encounter_id,
@@ -106,7 +108,12 @@ SELECT 'clinical_outpatient.diagnosis', 'icd10_code', d.icd10_code,
   FROM clinical_outpatient.diagnosis d
   JOIN clinical_outpatient.visit v ON v.encounter_id = d.encounter_id
  WHERE NOT EXISTS (SELECT 1 FROM core.code_set c WHERE c.code = d.icd10_code)
-   AND coalesce(v.confidentiality, 'N') = 'N' AND cardinality(coalesce(v.sensitivity, '{}')) = 0;
+   AND coalesce(v.confidentiality, 'N') = 'N' AND cardinality(coalesce(v.sensitivity, '{}')) = 0
+WITH DATA;
+REVOKE ALL ON audit.rejected_rows_mv FROM PUBLIC;
+CREATE INDEX rejected_rows_mv_table_idx ON audit.rejected_rows_mv (source_table, source_column);
+
+CREATE OR REPLACE VIEW mart.rejected_rows AS SELECT * FROM audit.rejected_rows_mv;
 
 -- Only Superset's read login. Revoke the mart-wide default so the API and ML zone cannot read it.
 REVOKE ALL ON mart.rejected_rows FROM PUBLIC, hdw_api, hdw_ml;

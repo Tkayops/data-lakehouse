@@ -59,6 +59,9 @@
     refresh materialized view audit.hb_lab_month;
     refresh materialized view audit.hb_other;
     {% endif %}
+    {% if adapter.get_relation(database=target.database, schema='audit', identifier='rejected_rows_mv') is not none %}
+    begin refresh materialized view audit.rejected_rows_mv; exception when others then raise warning 'rejected rows: not refreshed (%)', sqlerrm; end;
+    {% endif %}
   {% endset %}
   {{ return("do $rec$ begin " ~ sql ~ " exception when others then raise warning 'pipeline dashboard: not recorded (%)', sqlerrm; end $rec$") }}
 {% endmacro %}
