@@ -4,7 +4,7 @@
 -- De-identification: patient and visit codes are NEVER shown. They appear only as keyed-hash pseudonyms made by
 -- governance.research_id() and governance.stay_key() (the same ones the ML zone uses; one-way without the warehouse key),
 -- so the same patient shows as the same token on every row. Dates are cut to the month. Rows tagged sensitive (HIV, mental health,
--- and so on) or confidential are NOT listed: they are counted in a single suppressed line per reason. Free-text lab values are
+-- and so on) or confidential, and diagnosis codes or tests that match those rules, are NOT listed: they are counted in a single suppressed line per reason. Free-text lab values are
 -- cut to 60 characters. The dashboard is Admin-only (no role domain lists "pipeline").
 -- Rollback:  db/rollback/052_rejected_rows_down.sql
 SET ROLE hdw_owner;
@@ -65,9 +65,10 @@ SELECT s.source_table, CASE WHEN s.test_code IS NULL THEN 'test_code' ELSE 'enco
        'Row left out of the warehouse', 'pipeline/dbt/models/build/diagnostics__service_request.sql; schema.yml test_code not_null, encounter_id relationships',
        governance.research_id(s.patientcode), governance.stay_key(s.encounter_id), s.test_code, NULL, date_trunc('month', s.ordered_at)::date,
        concat_ws(' ', 'status:', s.status), 1
-  FROM (SELECT 'staging.simbis_lab_orders' AS source_table, patientcode, encounter_id, test_code, ordered_at, status FROM staging.simbis_lab_orders
-        UNION ALL SELECT 'staging.simbis_radiology_orders', patientcode, encounter_id, test_code, ordered_at, status FROM staging.simbis_radiology_orders) s
- WHERE s.test_code IS NULL OR NOT EXISTS (SELECT 1 FROM core.encounter e WHERE e.encounter_id = s.encounter_id)
+  FROM (SELECT 'staging.simbis_lab_orders' AS source_table, patientcode, encounter_id, test_code, ordered_at, status, confidentiality, sensitivity FROM staging.simbis_lab_orders
+        UNION ALL SELECT 'staging.simbis_radiology_orders', patientcode, encounter_id, test_code, ordered_at, status, confidentiality, sensitivity FROM staging.simbis_radiology_orders) s
+ WHERE (s.test_code IS NULL OR NOT EXISTS (SELECT 1 FROM core.encounter e WHERE e.encounter_id = s.encounter_id))
+   AND coalesce(s.confidentiality, 'N') = 'N' AND coalesce(s.sensitivity, '') = ''
 UNION ALL
 -- 4. Diagnoses whose visit did not come through (diagnosis left out)
 SELECT 'staging.simbis_visit_diagnoses', 'encounter_id', '(visit did not come through)',
@@ -76,6 +77,7 @@ SELECT 'staging.simbis_visit_diagnoses', 'encounter_id', '(visit did not come th
        NULL, governance.stay_key(d.encounter_id), d.icd10_code, NULL, date_trunc('month', d.recorded_at)::date, NULL, 1
   FROM staging.simbis_visit_diagnoses d
  WHERE NOT EXISTS (SELECT 1 FROM clinical_outpatient.visit v WHERE v.encounter_id = d.encounter_id)
+   AND cardinality(governance.sensitivity_labels('icd10', d.icd10_code)) = 0
 UNION ALL
 -- 5. Visits kept, but the doctor blanked or the location set to a placeholder
 SELECT 'staging.simbis_visits', CASE WHEN facility_id = 'SMB-UNKNOWN' THEN 'facility_id' ELSE 'provider_code' END,
@@ -109,6 +111,7 @@ SELECT 'clinical_outpatient.diagnosis', 'icd10_code', d.icd10_code,
   JOIN clinical_outpatient.visit v ON v.encounter_id = d.encounter_id
  WHERE NOT EXISTS (SELECT 1 FROM core.code_set c WHERE c.code = d.icd10_code)
    AND coalesce(v.confidentiality, 'N') = 'N' AND cardinality(coalesce(v.sensitivity, '{}')) = 0
+   AND cardinality(governance.sensitivity_labels('icd10', d.icd10_code)) = 0
 WITH DATA;
 REVOKE ALL ON audit.rejected_rows_mv FROM PUBLIC;
 CREATE INDEX rejected_rows_mv_table_idx ON audit.rejected_rows_mv (source_table, source_column);
